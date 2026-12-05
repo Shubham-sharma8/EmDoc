@@ -440,59 +440,74 @@
       undoStack: [],
       redoStack: [],
       selectedOrgPages: new Set([0]),
-      pageTexts: [],
-      textItemsByPage: [],
+      pageTexts: new Array(pdfJsDoc.numPages).fill(""),
+      textItemsByPage: new Array(pdfJsDoc.numPages).fill([]),
+      thumbCache: new Map(),
+      firstPageWidthPt: 612,
+      firstPageHeightPt: 792,
+      _rev: 1,
     };
-
-    // Extract page texts in background for instant search, Markdown export & TTS
-    extractAllPageTexts(tab);
 
     App.tabs.push(tab);
     App.activeTabId = tab.id;
     App.isHomeActive = false;
     renderShell();
     setStatus(`Loaded ${title} (${tab.pageCount} pages)`);
+
+    // Non-blocking chunked text extraction: prioritize current visible page first, then idle-index remaining pages!
+    setTimeout(() => extractAllPageTexts(tab), 25);
+  }
+
+  async function extractSinglePageText(tab, pageNum1Based) {
+    try {
+      const p = await tab.pdfJsDoc.getPage(pageNum1Based);
+      const vp = p.getViewport({ scale: 1.0 });
+      const tc = await p.getTextContent();
+      let lastY = null;
+      let pageStr = "";
+      const normItems = [];
+      for (const item of tc.items) {
+        const y = item.transform ? item.transform[5] : 0;
+        const x = item.transform ? item.transform[4] : 0;
+        const h = Math.max(8, Math.abs(item.height || (item.transform ? item.transform[3] : 12)));
+        const w = Math.max(4, item.width || (item.str || "").length * h * 0.5);
+        if (item.str && item.str.trim()) {
+          normItems.push({
+            str: item.str,
+            nx: Math.max(0, Math.min(1, x / vp.width)),
+            ny: Math.max(0, Math.min(1, (vp.height - y - h) / vp.height)),
+            nw: Math.min(1, w / vp.width),
+            nh: Math.min(1, (h * 1.25) / vp.height),
+          });
+        }
+        if (lastY !== null && Math.abs(y - lastY) > 6) pageStr += "\n";
+        else if (pageStr && !pageStr.endsWith(" ") && !pageStr.endsWith("\n")) pageStr += " ";
+        pageStr += item.str || "";
+        lastY = y;
+      }
+      tab.pageTexts[pageNum1Based - 1] = pageStr;
+      tab.textItemsByPage[pageNum1Based - 1] = normItems;
+      if (tab.pageCount > 24 && Math.abs(pageNum1Based - 1 - tab.currentPage) > 4) {
+        p.cleanup();
+      }
+    } catch (_) {}
   }
 
   async function extractAllPageTexts(tab) {
-    const texts = [];
-    const itemsPerPage = [];
+    const revAtStart = tab._rev;
+    if (tab.pageTexts.length !== tab.pdfJsDoc.numPages) {
+      tab.pageTexts = new Array(tab.pdfJsDoc.numPages).fill("");
+      tab.textItemsByPage = new Array(tab.pdfJsDoc.numPages).fill([]);
+    }
+    await extractSinglePageText(tab, (tab.currentPage || 0) + 1);
     for (let i = 1; i <= tab.pdfJsDoc.numPages; i++) {
-      try {
-        const p = await tab.pdfJsDoc.getPage(i);
-        const vp = p.getViewport({ scale: 1.0 });
-        const tc = await p.getTextContent();
-        let lastY = null;
-        let pageStr = "";
-        const normItems = [];
-        for (const item of tc.items) {
-          const y = item.transform ? item.transform[5] : 0;
-          const x = item.transform ? item.transform[4] : 0;
-          const h = Math.max(8, Math.abs(item.height || (item.transform ? item.transform[3] : 12)));
-          const w = Math.max(4, item.width || (item.str || "").length * h * 0.5);
-          if (item.str && item.str.trim()) {
-            normItems.push({
-              str: item.str,
-              nx: Math.max(0, Math.min(1, x / vp.width)),
-              ny: Math.max(0, Math.min(1, (vp.height - y - h) / vp.height)),
-              nw: Math.min(1, w / vp.width),
-              nh: Math.min(1, (h * 1.25) / vp.height),
-            });
-          }
-          if (lastY !== null && Math.abs(y - lastY) > 6) pageStr += "\n";
-          else if (pageStr && !pageStr.endsWith(" ") && !pageStr.endsWith("\n")) pageStr += " ";
-          pageStr += item.str || "";
-          lastY = y;
-        }
-        texts.push(pageStr);
-        itemsPerPage.push(normItems);
-      } catch (_) {
-        texts.push("");
-        itemsPerPage.push([]);
+      if (tab._rev !== revAtStart || !App.tabs.some((x) => x.id === tab.id)) return;
+      if (i === (tab.currentPage || 0) + 1) continue;
+      await extractSinglePageText(tab, i);
+      if (i % 6 === 0) {
+        await new Promise((r) => setTimeout(r, 10));
       }
     }
-    tab.pageTexts = texts;
-    tab.textItemsByPage = itemsPerPage;
   }
 
   function pushUndoSnapshot(tab, label, includeBytes = false) {
@@ -525,6 +540,8 @@
     t.measurements = prev.measurements;
     if (prev.bytesSnap) {
       t.bytes = prev.bytesSnap;
+      t._rev = (t._rev || 1) + 1;
+      t.thumbCache?.clear();
       t.pdfJsDoc = await openPdfJsDoc(t.bytes, t.password);
       t.pageCount = t.pdfJsDoc.numPages;
       t.currentPage = Math.min(t.currentPage, t.pageCount - 1);
@@ -553,6 +570,8 @@
     t.measurements = next.measurements;
     if (next.bytesSnap) {
       t.bytes = next.bytesSnap;
+      t._rev = (t._rev || 1) + 1;
+      t.thumbCache?.clear();
       t.pdfJsDoc = await openPdfJsDoc(t.bytes, t.password);
       t.pageCount = t.pdfJsDoc.numPages;
       t.currentPage = Math.min(t.currentPage, t.pageCount - 1);
@@ -733,6 +752,8 @@
         t.path = res.path;
         t.title = res.name;
         t.bytes = outBytes;
+        t._rev = (t._rev || 1) + 1;
+        t.thumbCache?.clear();
         t.annotations = []; // now baked into t.bytes!
         t.isModified = false;
         t.modTimeUnix = res.modTimeUnix || Date.now();
@@ -929,21 +950,47 @@
     if (res && res.ok) showToast("Exported verified burned-in redacted PDF → " + res.name);
   }
 
-  // Virtualized Lazy PDF Page Rendering via IntersectionObserver (Instant 500+ Page Load!)
+  // Virtualized Lazy PDF Page Rendering + Zero-Flicker Mode Switching + Offscreen Memory Eviction
   async function renderDocumentCanvas(tab) {
     const vp = document.getElementById("primary-viewport");
+    const renderKey = `${tab.id}:${tab.bytes.byteLength}:${tab._rev || 1}:${tab.zoom}:${App.isTwoUpView}`;
+    vp.className = "canvas-viewport filter-" + (tab.filter || "original") + (App.isTwoUpView ? " two-up-layout" : "");
+
+    // Fast path: if only mode, tool, or reading filter changed, keep rendered canvases intact (~1ms zero-flicker!)
+    if (vp.dataset.renderedKey === renderKey && vp.children.length === tab.pageCount) {
+      vp.querySelectorAll(".page-wrapper").forEach((w) => w.classList.toggle("grid-rulers-on", App.isGridRulersOn));
+      renderAllOverlays(tab);
+      return;
+    }
+
     if (App.pageObserver) {
       App.pageObserver.disconnect();
       App.pageObserver = null;
     }
     vp.innerHTML = "";
-    vp.className = "canvas-viewport filter-" + (tab.filter || "original") + (App.isTwoUpView ? " two-up-layout" : "");
+    vp.dataset.renderedKey = renderKey;
 
     const firstPage = await tab.pdfJsDoc.getPage(1);
     const defaultVp = firstPage.getViewport({ scale: tab.zoom * 1.35 });
     const rawFirst = firstPage.getViewport({ scale: 1.0 });
+    tab.firstPageWidthPt = rawFirst.width || 612;
+    tab.firstPageHeightPt = rawFirst.height || 792;
     document.getElementById("status-page-dims").textContent =
       `${(rawFirst.width / 72).toFixed(1)} × ${(rawFirst.height / 72).toFixed(1)} in`;
+
+    const evictFarCanvases = (centerIdx) => {
+      if (tab.pageCount <= 24) return;
+      vp.querySelectorAll(".page-wrapper").forEach((w) => {
+        const idx = Number(w.dataset.pageIndex);
+        if (w.dataset.rendered === "1" && Math.abs(idx - centerIdx) > 8) {
+          const c = w.querySelector("canvas.pdf-render-canvas");
+          const ov = w.querySelector("canvas.overlay-canvas");
+          if (c) { c.width = 1; c.height = 1; }
+          if (ov) { ov.width = 1; ov.height = 1; }
+          w.dataset.rendered = "0";
+        }
+      });
+    };
 
     const renderSinglePageWrap = async (wrap) => {
       if (wrap.dataset.rendered === "1" || wrap.dataset.rendering === "1") return;
@@ -980,14 +1027,14 @@
 
       const canvas = document.createElement("canvas");
       canvas.className = "pdf-render-canvas";
-      canvas.width = Math.round(defaultVp.width);
-      canvas.height = Math.round(defaultVp.height);
+      canvas.width = 1;
+      canvas.height = 1;
       wrap.appendChild(canvas);
 
       const overlay = document.createElement("canvas");
       overlay.className = "overlay-canvas";
-      overlay.width = canvas.width;
-      overlay.height = canvas.height;
+      overlay.width = 1;
+      overlay.height = 1;
       wrap.appendChild(overlay);
 
       attachInteractiveOverlayEvents(tab, pageIdx, overlay);
@@ -1005,6 +1052,7 @@
                 tab.currentPage = pIdx;
                 document.getElementById("page-jump-input").value = pIdx + 1;
                 document.querySelectorAll(".thumb-card").forEach((el, idx) => el.classList.toggle("active", idx === pIdx));
+                evictFarCanvases(pIdx);
               }
             }
           }
@@ -1014,7 +1062,6 @@
     );
 
     vp.querySelectorAll(".page-wrapper").forEach((w) => App.pageObserver.observe(w));
-    // Immediately render target page + neighbors
     const targetWrap = vp.querySelector(`.page-wrapper[data-page-index="${tab.currentPage}"]`);
     if (targetWrap) await renderSinglePageWrap(targetWrap);
     scrollToPage(tab.currentPage);
@@ -1022,25 +1069,52 @@
 
   async function renderSecondarySplitCanvas(tab) {
     const vp = document.getElementById("secondary-viewport");
-    vp.innerHTML = "";
+    const splitKey = `${tab.id}:${tab._rev || 1}:${tab.zoom}`;
     vp.className = "canvas-viewport filter-" + (tab.filter || "original");
+    if (vp.dataset.renderedKey === splitKey && vp.children.length > 1) return;
+    if (App.splitObserver) {
+      App.splitObserver.disconnect();
+      App.splitObserver = null;
+    }
+    vp.innerHTML = "";
+    vp.dataset.renderedKey = splitKey;
+
     const header = document.createElement("div");
     header.style.cssText = "position:sticky;top:0;z-index:10;background:var(--panel);padding:6px 12px;border-radius:6px;border:1px solid var(--border);font-size:11.5px;";
     header.textContent = `Reference Split Pane — ${tab.title}`;
     vp.appendChild(header);
 
+    const p1 = await tab.pdfJsDoc.getPage(1);
+    const defVp = p1.getViewport({ scale: tab.zoom * 1.15 });
     for (let i = 1; i <= tab.pageCount; i++) {
-      const page = await tab.pdfJsDoc.getPage(i);
-      const viewport = page.getViewport({ scale: tab.zoom * 1.15 });
+      const holder = document.createElement("div");
+      holder.dataset.pageNum = i;
+      holder.style.cssText = `width:${Math.round(defVp.width)}px;height:${Math.round(defVp.height)}px;background:#fff;box-shadow:0 6px 20px rgba(0,0,0,0.3);`;
       const canvas = document.createElement("canvas");
       canvas.className = "pdf-render-canvas";
-      canvas.width = Math.round(viewport.width);
-      canvas.height = Math.round(viewport.height);
-      canvas.style.background = "#fff";
-      canvas.style.boxShadow = "0 6px 20px rgba(0,0,0,0.3)";
-      vp.appendChild(canvas);
-      page.render({ canvasContext: canvas.getContext("2d"), viewport });
+      holder.appendChild(canvas);
+      vp.appendChild(holder);
     }
+
+    App.splitObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach(async (entry) => {
+          if (!entry.isIntersecting || entry.target.dataset.done === "1") return;
+          entry.target.dataset.done = "1";
+          const n = Number(entry.target.dataset.pageNum);
+          const page = await tab.pdfJsDoc.getPage(n);
+          const viewport = page.getViewport({ scale: tab.zoom * 1.15 });
+          const c = entry.target.querySelector("canvas");
+          c.width = Math.round(viewport.width);
+          c.height = Math.round(viewport.height);
+          entry.target.style.width = c.width + "px";
+          entry.target.style.height = c.height + "px";
+          await page.render({ canvasContext: c.getContext("2d"), viewport }).promise;
+        });
+      },
+      { root: vp, rootMargin: "500px 0px" }
+    );
+    vp.querySelectorAll("[data-page-num]").forEach((el) => App.splitObserver.observe(el));
   }
 
   function attachInteractiveOverlayEvents(tab, pageIdx, overlay) {
@@ -1065,31 +1139,66 @@
     }
   }
 
-  // Thumbnails Sidebar
+  // Virtualized + Cached Thumbnails Sidebar (No N-page render storm!)
   async function renderThumbnails(tab) {
     const sb = document.getElementById("thumb-sidebar");
+    const thumbKey = `${tab.id}:${tab._rev || 1}:${tab.bookmarks.length}`;
+    if (sb.dataset.renderedKey === thumbKey && sb.children.length === tab.pageCount) {
+      sb.querySelectorAll(".thumb-card").forEach((el, idx) => el.classList.toggle("active", idx === tab.currentPage));
+      return;
+    }
+    if (App.thumbObserver) {
+      App.thumbObserver.disconnect();
+      App.thumbObserver = null;
+    }
     sb.innerHTML = "";
+    sb.dataset.renderedKey = thumbKey;
+    if (!tab.thumbCache) tab.thumbCache = new Map();
+
     for (let i = 1; i <= tab.pageCount; i++) {
       const idx = i - 1;
       const card = document.createElement("div");
       card.className = "thumb-card" + (idx === tab.currentPage ? " active" : "");
-      const c = document.createElement("canvas");
+      card.dataset.pageNum = i;
+      const img = document.createElement("img");
+      img.style.cssText = "width:128px;min-height:150px;background:#fff;border-radius:3px;box-shadow:0 2px 6px rgba(0,0,0,0.28);object-fit:contain;";
+      if (tab.thumbCache.has(i)) {
+        img.src = tab.thumbCache.get(i);
+        card.dataset.done = "1";
+      }
       const lbl = document.createElement("span");
       lbl.style.fontSize = "11px";
       const isBm = tab.bookmarks.some((b) => b.pageIndex === idx);
       lbl.textContent = (isBm ? "🔖 " : "") + i;
-      card.appendChild(c);
+      card.appendChild(img);
       card.appendChild(lbl);
       card.onclick = () => jumpToPage(idx);
       sb.appendChild(card);
-
-      tab.pdfJsDoc.getPage(i).then((p) => {
-        const vp = p.getViewport({ scale: 0.22 });
-        c.width = Math.round(vp.width);
-        c.height = Math.round(vp.height);
-        p.render({ canvasContext: c.getContext("2d"), viewport: vp });
-      });
     }
+
+    App.thumbObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach(async (entry) => {
+          if (!entry.isIntersecting || entry.target.dataset.done === "1") return;
+          entry.target.dataset.done = "1";
+          const n = Number(entry.target.dataset.pageNum);
+          try {
+            const p = await tab.pdfJsDoc.getPage(n);
+            const vp = p.getViewport({ scale: 0.22 });
+            const c = document.createElement("canvas");
+            c.width = Math.round(vp.width);
+            c.height = Math.round(vp.height);
+            await p.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+            const url = c.toDataURL("image/jpeg", 0.78);
+            tab.thumbCache.set(n, url);
+            const img = entry.target.querySelector("img");
+            if (img) img.src = url;
+          } catch (_) {}
+        });
+      },
+      { root: sb, rootMargin: "320px 0px" }
+    );
+    sb.querySelectorAll(".thumb-card").forEach((el) => App.thumbObserver.observe(el));
   }
 
   // Page Navigation + History
@@ -1218,6 +1327,8 @@
     const doc = await PDFLib.PDFDocument.load(tab.bytes, { ignoreEncryption: true });
     const customBytes = await mutatorFn(doc);
     tab.bytes = customBytes || (await doc.save());
+    tab._rev = (tab._rev || 1) + 1;
+    if (tab.thumbCache) tab.thumbCache.clear();
     tab.pdfJsDoc = await openPdfJsDoc(tab.bytes, tab.password);
     tab.pageCount = tab.pdfJsDoc.numPages;
     tab.currentPage = Math.min(tab.currentPage, tab.pageCount - 1);
@@ -2020,12 +2131,26 @@
     setStatus(`Copied Page ${t.currentPage + 1} as clean Markdown!`);
   }
 
-  function handleDeepLink(uri) {
+  async function handleDeepLink(uri) {
     try {
       const u = new URL(uri);
       const p = u.searchParams.get("path");
-      if (p) openDocumentFromPath(p);
-      if (u.hostname === "new") createNewBlankTab();
+      const cmd = u.searchParams.get("cmd") || "";
+      if (u.hostname === "new") {
+        await createNewBlankTab();
+        return;
+      }
+      if (u.hostname === "action" && p) {
+        await openDocumentFromPath(p);
+        if (cmd === "markdown") setTimeout(() => exportMarkdownFlow(), 350);
+        else if (cmd === "print") setTimeout(() => document.getElementById("ws-print-btn")?.click(), 450);
+        return;
+      }
+      if (u.hostname === "browser" && window.EmDocSuite && window.EmDocSuite.handleBrowserCompanionLink) {
+        await window.EmDocSuite.handleBrowserCompanionLink(u);
+        return;
+      }
+      if (p) await openDocumentFromPath(p);
     } catch (_) {}
   }
 
@@ -2186,8 +2311,10 @@
       const t = activeTab();
       if (!t) return;
       const v = e.target.value;
-      if (v === "fit_width") t.zoom = Math.max(0.4, (document.getElementById("primary-viewport").clientWidth - 80) / (612 * 1.35));
-      else if (v === "fit_page") t.zoom = Math.max(0.4, (document.getElementById("primary-viewport").clientHeight - 60) / (792 * 1.35));
+      const pw = t.firstPageWidthPt || 612;
+      const ph = t.firstPageHeightPt || 792;
+      if (v === "fit_width") t.zoom = Math.max(0.35, (document.getElementById("primary-viewport").clientWidth - 72) / (pw * 1.35));
+      else if (v === "fit_page") t.zoom = Math.max(0.35, (document.getElementById("primary-viewport").clientHeight - 56) / (ph * 1.35));
       else t.zoom = parseFloat(v);
       renderShell();
     };
@@ -2197,7 +2324,8 @@
       if (t) { t.filter = e.target.value; renderShell(); }
     };
     document.getElementById("btn-split-view").onclick = toggleSplitView;
-    document.getElementById("btn-copy-md").onclick = copyPageMarkdown;
+    const copyMdBtn = document.getElementById("btn-copy-md");
+    if (copyMdBtn) copyMdBtn.onclick = copyPageMarkdown;
     document.getElementById("btn-read-aloud").onclick = () => {
       const t = activeTab();
       if (!t || !window.speechSynthesis) return;
@@ -2313,11 +2441,31 @@
       e.preventDefault();
       document.getElementById("home-dropzone")?.classList.remove("dragover");
       const files = Array.from(e.dataTransfer?.files || []);
+      const imgFiles = [];
       for (const f of files) {
-        if (f.name.toLowerCase().endsWith(".pdf")) {
+        const lower = f.name.toLowerCase();
+        if (lower.endsWith(".pdf")) {
           const buf = new Uint8Array(await f.arrayBuffer());
           await loadTabFromBytes(f.path || "", f.name, buf, 0);
+        } else if (/\.(png|jpe?g)$/.test(lower)) {
+          imgFiles.push(f);
+        } else if ((lower.endsWith(".json") || lower.endsWith(".xfdf")) && activeTab() && window.EmDocSuite?.importDroppedAnnotationFile) {
+          await window.EmDocSuite.importDroppedAnnotationFile(activeTab(), f);
         }
+      }
+      if (imgFiles.length > 0) {
+        const doc = await PDFLib.PDFDocument.create();
+        for (const imgF of imgFiles) {
+          const raw = await imgF.arrayBuffer();
+          const emb = imgF.name.toLowerCase().endsWith(".png") ? await doc.embedPng(raw) : await doc.embedJpg(raw);
+          const p = doc.addPage([612, 792]);
+          const scale = Math.min(540 / emb.width, 720 / emb.height, 1);
+          const w = emb.width * scale;
+          const h = emb.height * scale;
+          p.drawImage(emb, { x: (612 - w) / 2, y: (792 - h) / 2, width: w, height: h });
+        }
+        const pdfBytes = await doc.save();
+        await loadTabFromBytes("", imgFiles[0].name.replace(/\.[^.]+$/, "") + ".pdf", pdfBytes, 0);
       }
     });
 

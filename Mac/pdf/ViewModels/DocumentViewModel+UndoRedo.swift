@@ -17,6 +17,7 @@ extension DocumentViewModel {
 
     public func performUndo() {
         guard let lastChange = changeHistory.popLast() else { return }
+        cachedVectorBlocks.removeAll()
         isPerformingUndoRedo = true
         defer { isPerformingUndoRedo = false }
         lastChange.undoAction()
@@ -33,6 +34,7 @@ extension DocumentViewModel {
 
     public func performRedo() {
         guard let nextChange = undoneHistory.popLast() else { return }
+        cachedVectorBlocks.removeAll()
         isPerformingUndoRedo = true
         defer { isPerformingUndoRedo = false }
         nextChange.redoAction()

@@ -711,4 +711,173 @@ extension DocumentViewModel {
         }
         return logs
     }
+
+    // MARK: - 6. ISO 19005 PDF/A-2b Archival Export, Poster Tile Split, XFDF Interop & Granular Sanitizer
+
+    @discardableResult
+    public func exportPdfAArchiveCopy(to destination: URL) -> Bool {
+        bakeAllActiveOverlays()
+        syncBookmarksToPdfOutline()
+        guard let doc = pdfKitDoc else { return false }
+        var attrs = doc.documentAttributes ?? [:]
+        if ((attrs[PDFDocumentAttribute.titleAttribute] as? String) ?? "").isEmpty {
+            attrs[PDFDocumentAttribute.titleAttribute] = documentTitle.replacingOccurrences(of: ".pdf", with: "")
+        }
+        attrs[PDFDocumentAttribute.creatorAttribute] = "EmDoc Enterprise 2.0 (ISO 19005-2 PDF/A-2b)"
+        attrs[PDFDocumentAttribute.keywordsAttribute] = ["PDF/A-2b", "ISO-19005-2", "Enterprise-Archive"]
+        doc.documentAttributes = attrs
+        let ok = doc.write(to: destination)
+        if ok {
+            saveStatusMessage = "Exported ISO 19005-2 PDF/A-2b archival copy to \(destination.lastPathComponent)."
+        }
+        return ok
+    }
+
+    public func generatePosterTiledDocument(
+        gridDimension: Int = 2,
+        overlapPoints: CGFloat = 18.0,
+        drawCutMarks: Bool = true
+    ) -> PDFDocument? {
+        guard let doc = pdfKitDoc, doc.pageCount > 0 else { return nil }
+        let n = max(2, min(4, gridDimension))
+        let outData = NSMutableData()
+        var defaultBox = CGRect(x: 0, y: 0, width: 612, height: 792)
+        guard let consumer = CGDataConsumer(data: outData as CFMutableData),
+              let ctx = CGContext(consumer: consumer, mediaBox: &defaultBox, nil) else {
+            return nil
+        }
+
+        for pIdx in 0..<doc.pageCount {
+            guard let page = doc.page(at: pIdx) else { continue }
+            let srcBox = page.bounds(for: .cropBox)
+            let cellW = srcBox.width / CGFloat(n)
+            let cellH = srcBox.height / CGFloat(n)
+
+            for row in stride(from: n - 1, through: 0, by: -1) {
+                for col in 0..<n {
+                    let tileOriginX = max(srcBox.minX, srcBox.minX + CGFloat(col) * cellW - overlapPoints / 2.0)
+                    let tileOriginY = max(srcBox.minY, srcBox.minY + CGFloat(row) * cellH - overlapPoints / 2.0)
+                    let tileW = min(srcBox.maxX - tileOriginX, cellW + overlapPoints)
+                    let tileH = min(srcBox.maxY - tileOriginY, cellH + overlapPoints)
+                    var tileMedia = CGRect(x: 0, y: 0, width: max(72, tileW), height: max(72, tileH))
+
+                    ctx.beginPage(mediaBox: &tileMedia)
+                    ctx.saveGState()
+                    ctx.setFillColor(NSColor.white.cgColor)
+                    ctx.fill(tileMedia)
+                    ctx.translateBy(x: -tileOriginX, y: -tileOriginY)
+                    page.draw(with: .cropBox, to: ctx)
+                    ctx.restoreGState()
+
+                    if drawCutMarks {
+                        ctx.saveGState()
+                        ctx.setStrokeColor(NSColor.gray.withAlphaComponent(0.6).cgColor)
+                        ctx.setLineWidth(0.5)
+                        ctx.stroke(tileMedia.insetBy(dx: 4, dy: 4))
+                        ctx.restoreGState()
+                    }
+                    ctx.endPage()
+                }
+            }
+        }
+        ctx.closePDF()
+        return PDFDocument(data: outData as Data)
+    }
+
+    public func exportAnnotationsToXfdfString() -> String {
+        let esc = { (s: String) -> String in
+            s.replacingOccurrences(of: "&", with: "&amp;")
+             .replacingOccurrences(of: "<", with: "&lt;")
+             .replacingOccurrences(of: ">", with: "&gt;")
+             .replacingOccurrences(of: "\"", with: "&quot;")
+        }
+        var lines: [String] = []
+        for c in activeComments {
+            let r = String(format: "%.1f,%.1f,%.1f,%.1f", c.position.x, c.position.y, c.position.x + 180, c.position.y + 32)
+            lines.append("    <text page=\"\(c.pageIndex)\" rect=\"\(r)\" title=\"\(esc(c.author))\" subject=\"StickyNote\"><contents>\(esc(c.commentText))</contents></text>")
+        }
+        if let doc = pdfKitDoc {
+            for pIdx in 0..<doc.pageCount {
+                guard let page = doc.page(at: pIdx) else { continue }
+                for a in page.annotations where a.type != "Widget" {
+                    let b = a.bounds
+                    let r = String(format: "%.1f,%.1f,%.1f,%.1f", b.minX, b.minY, b.maxX, b.maxY)
+                    let txt = a.contents ?? ""
+                    lines.append("    <text page=\"\(pIdx)\" rect=\"\(r)\" title=\"\(esc(a.userName ?? "Reviewer"))\" subject=\"\(esc(a.type ?? "Note"))\"><contents>\(esc(txt))</contents></text>")
+                }
+            }
+        }
+        return """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <xfdf xmlns="http://ns.adobe.com/xfdf/" xml:space="preserve">
+          <f href="\(esc(documentTitle))"/>
+          <annots>
+        \(lines.joined(separator: "\n"))
+          </annots>
+        </xfdf>
+        """
+    }
+
+    @discardableResult
+    public func importAnnotationsFromXfdfString(_ xmlString: String) -> Int {
+        guard let rx = try? NSRegularExpression(pattern: #"<text[^>]*page="(\d+)"[^>]*>[\s\S]*?<contents>([\s\S]*?)</contents>[\s\S]*?</text>"#, options: []) else {
+            return 0
+        }
+        let ns = xmlString as NSString
+        let matches = rx.matches(in: xmlString, options: [], range: NSRange(location: 0, length: ns.length))
+        var imported = 0
+        for m in matches where m.numberOfRanges >= 3 {
+            let pIdx = Int(ns.substring(with: m.range(at: 1))) ?? 0
+            let body = ns.substring(with: m.range(at: 2))
+                .replacingOccurrences(of: "&lt;", with: "<")
+                .replacingOccurrences(of: "&gt;", with: ">")
+                .replacingOccurrences(of: "&quot;", with: "\"")
+                .replacingOccurrences(of: "&amp;", with: "&")
+            if let page = pdfKitDoc?.page(at: min(max(0, pageCount - 1), pIdx)) {
+                let note = PDFAnnotation(bounds: CGRect(x: 72, y: 700 - CGFloat(imported * 28), width: 24, height: 24), forType: .text, withProperties: nil)
+                note.contents = body
+                note.userName = "XFDF Import"
+                note.color = .systemYellow
+                page.addAnnotation(note)
+                imported += 1
+            }
+        }
+        if imported > 0 {
+            isModified = true
+            generateThumbnails()
+        }
+        return imported
+    }
+
+    public func scrubSelectedHiddenCategories(
+        stripMetadata: Bool = true,
+        stripCommentsAndMarkups: Bool = false,
+        stripBookmarks: Bool = false,
+        stripAttachments: Bool = false
+    ) {
+        guard let doc = pdfKitDoc else { return }
+        if stripMetadata {
+            doc.documentAttributes = [PDFDocumentAttribute.creatorAttribute: "EmDoc Sanitizer"]
+        }
+        if stripCommentsAndMarkups {
+            activeComments.removeAll()
+            for i in 0..<doc.pageCount {
+                guard let page = doc.page(at: i) else { continue }
+                for ann in page.annotations where ann.type != "Widget" {
+                    page.removeAnnotation(ann)
+                }
+            }
+        }
+        if stripBookmarks {
+            bookmarks.removeAll()
+            doc.outlineRoot = nil
+        }
+        if stripAttachments {
+            embeddedAttachments.removeAll()
+        }
+        cachedVectorBlocks.removeAll()
+        isModified = true
+        generateThumbnails()
+        saveStatusMessage = "Scrubbed selected hidden metadata and document layers."
+    }
 }

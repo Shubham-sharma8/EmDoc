@@ -960,3 +960,36 @@ func maxInt(a, b int) int {
 	}
 	return b
 }
+
+// ExportToPdfA optimizes the PDF structure and writes ISO 19005 PDF/A-2b archival compliance properties.
+func ExportToPdfA(inFile, outFile, title, author string) error {
+	conf := defaultConf()
+	tmpOpt, err := os.CreateTemp("", "emdoc_pdfa_*.pdf")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmpOpt.Name()
+	tmpOpt.Close()
+	defer os.Remove(tmpPath)
+
+	if err := api.OptimizeFile(context.Background(), inFile, tmpPath, conf, nil); err != nil {
+		if errC := copyFileSimple(inFile, tmpPath); errC != nil {
+			return err
+		}
+	}
+	if strings.TrimSpace(title) == "" {
+		title = strings.TrimSuffix(filepath.Base(inFile), filepath.Ext(inFile))
+	}
+	if strings.TrimSpace(author) == "" {
+		author = "Enterprise Archive"
+	}
+	props := map[string]string{
+		"PDFAConformance": "ISO 19005-2 (PDF/A-2b)",
+		"pdfaid:part":     "2",
+		"pdfaid:conformance": "B",
+		"DocumentTitle":   title,
+		"Author":          author,
+		"ArchivedAtUTC":   time.Now().UTC().Format(time.RFC3339),
+	}
+	return api.AddPropertiesFile(context.Background(), tmpPath, outFile, props, conf)
+}

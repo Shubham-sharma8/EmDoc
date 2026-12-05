@@ -170,6 +170,12 @@ func TestPDFEngineFullPipeline(t *testing.T) {
 		t.Fatalf("RunBatchPipeline failed: %+v, err=%v", batchRes, err)
 	}
 
+	// ISO 19005-2 PDF/A-2b Archival Export
+	pdfaOut := filepath.Join(tmp, "archive_pdfa2b.pdf")
+	if err := ExportToPdfA(pdfA, pdfaOut, "Board Archive 2026", "Corporate Secretary"); err != nil {
+		t.Fatalf("ExportToPdfA failed: %v", err)
+	}
+
 	// Split
 	splitDir := filepath.Join(tmp, "splits")
 	parts, err := SplitEveryNPages(pdfA, splitDir, 2)

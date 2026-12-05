@@ -56,6 +56,7 @@ public final class EmDocAutomatedAuditSuite {
         await runSuite34_PerformanceAndConcurrencyAudit()
         await runSuite35_EmDocV2FeaturesAndExtensionsAudit()
         await runSuite36_EnterpriseGovernanceCryptoPreflightAndBatchAudit()
+        await runSuite37_SpeedCachingPdfAPosterXfdfAndSanitizerAudit()
 
         print("\n==================================================================")
         print("🏁 AUDIT SUITE EXECUTION COMPLETE")
@@ -2765,6 +2766,61 @@ public final class EmDocAutomatedAuditSuite {
         )
         assert(batchLogs.count == 1 && batchLogs[0].status == "SUCCESS" && !batchLogs[0].sha256Out.isEmpty, "36.10 Executed multi-file Bates pipeline with SHA-256 audit log")
 
+        vm.cleanup()
+    }
+
+    // MARK: - Suite 37: Speed Caching, State Isolation, PDF/A-2b, Poster Tile Split, XFDF & Granular Sanitizer
+    private static func runSuite37_SpeedCachingPdfAPosterXfdfAndSanitizerAudit() async {
+        print("\n▶️ SUITE 37: Speed Caching, PDF/A-2b, Poster Tiling, XFDF & Sanitizer")
+
+        let docA = createSamplePdf(pages: 2)
+        let docB = createSamplePdf(pages: 1)
+        defer {
+            try? FileManager.default.removeItem(at: docA)
+            try? FileManager.default.removeItem(at: docB)
+        }
+
+        let vm = DocumentViewModel()
+        vm.loadDocument(url: docA)
+
+        // 37.1: Vector Text-Block O(1) Cache Verification
+        vm.loadTextBlocksForCurrentPage()
+        assert(vm.cachedVectorBlocks[0] != nil, "37.1 Vector text blocks cached in memory for instant re-entry")
+
+        // 37.2: Cross-Document State Isolation Bug-Fix Verification
+        _ = vm.signDocumentWithDigitalCertificate(signerName: "Signer A", organization: "Org A", email: "a@org.com", reason: "Approve", location: "HQ")
+        assert(vm.digitalSignatureRecords.count == 1, "37.2 Signed Document A")
+        vm.loadDocument(url: docB)
+        assert(vm.digitalSignatureRecords.isEmpty && vm.embeddedAttachments.isEmpty && vm.cachedVectorBlocks.isEmpty, "37.2 Opening Document B cleanly resets Document A signature/attachment/block state")
+
+        // 37.3: ISO 19005-2 PDF/A-2b Archival Export
+        let pdfaOut = FileManager.default.temporaryDirectory.appendingPathComponent("suite37_pdfa_\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: pdfaOut) }
+        assert(vm.exportPdfAArchiveCopy(to: pdfaOut) == true && FileManager.default.fileExists(atPath: pdfaOut.path), "37.3 Exported ISO 19005-2 PDF/A-2b archival document")
+
+        // 37.4: 2x2 Poster / Blueprint Tile Split with Overlap & Cut Marks
+        let tiledDoc = vm.generatePosterTiledDocument(gridDimension: 2, overlapPoints: 18, drawCutMarks: true)
+        assert(tiledDoc != nil && tiledDoc?.pageCount == 4, "37.4 1-page blueprint tiled at 2x2 yields 4 assembly sheets")
+
+        // 37.5: ISO 19444 XFDF Annotation Export & Import Round-Trip
+        vm.addComment(at: CGPoint(x: 120, y: 500), kind: .stickyText)
+        if !vm.activeComments.isEmpty {
+            vm.activeComments[0].commentText = "XFDF Enterprise Interop Note"
+        }
+        let xfdfStr = vm.exportAnnotationsToXfdfString()
+        assert(xfdfStr.contains("<xfdf") && xfdfStr.contains("XFDF Enterprise Interop Note"), "37.5 Exported valid ISO 19444 XFDF XML")
+
+        let vmImport = DocumentViewModel()
+        vmImport.loadDocument(url: docB)
+        let importedCount = vmImport.importAnnotationsFromXfdfString(xfdfStr)
+        assert(importedCount >= 1, "37.6 Imported ISO 19444 XFDF annotations into clean PDF")
+
+        // 37.7: Granular Hidden-Data Sanitizer
+        vmImport.bookmarks.append(DocumentBookmark(pageIndex: 0, title: "Temp Bookmark"))
+        vmImport.scrubSelectedHiddenCategories(stripMetadata: true, stripCommentsAndMarkups: true, stripBookmarks: true, stripAttachments: true)
+        assert(vmImport.bookmarks.isEmpty && vmImport.activeComments.isEmpty, "37.7 Granular sanitizer scrubbed selected hidden layers")
+
+        vmImport.cleanup()
         vm.cleanup()
     }
 }

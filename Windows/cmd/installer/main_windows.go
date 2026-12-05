@@ -3,6 +3,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"embed"
@@ -68,6 +69,29 @@ func extractGzipAsset(embedPath, destPath string) (int64, error) {
 	return io.Copy(out, gr)
 }
 
+func extractZipBytes(raw []byte, destDir string) error {
+	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		return err
+	}
+	for _, f := range zr.File {
+		target := filepath.Join(destDir, filepath.Clean(f.Name))
+		if f.FileInfo().IsDir() {
+			_ = os.MkdirAll(target, 0755)
+			continue
+		}
+		_ = os.MkdirAll(filepath.Dir(target), 0755)
+		rc, errO := f.Open()
+		if errO != nil {
+			continue
+		}
+		data, _ := io.ReadAll(rc)
+		rc.Close()
+		_ = os.WriteFile(target, data, 0644)
+	}
+	return nil
+}
+
 func performInstallation(opts InstallOptions) error {
 	if strings.TrimSpace(opts.InstallDir) == "" {
 		opts.InstallDir = defaultInstallDir()
@@ -97,6 +121,13 @@ func performInstallation(opts InstallOptions) error {
 	if icoRaw, errIco := installerPayload.ReadFile("payload/EmDoc.ico"); errIco == nil {
 		_ = os.WriteFile(icoDest, icoRaw, 0644)
 	}
+
+	// Extract bundled Chrome & Microsoft Edge Manifest V3 Browser Extension
+	if extZipRaw, errZip := installerPayload.ReadFile("payload/browser-extension.zip"); errZip == nil {
+		extDestDir := filepath.Join(opts.InstallDir, "browser-extension")
+		_ = extractZipBytes(extZipRaw, extDestDir)
+	}
+	_, _ = winintegration.RegisterBrowserNativeMessagingHost(exeDest, "")
 
 	// Register Capabilities, ProgID & OpenWithProgids
 	_ = winintegration.RegisterDefaultPdfHandler(exeDest, icoDest)

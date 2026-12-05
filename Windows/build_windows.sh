@@ -16,8 +16,11 @@ echo "=================================================================="
 echo "🪟 Building EmDoc v2.0 for Windows 10 & Windows 11 (x64 + ARM64)"
 echo "=================================================================="
 
-echo "🎨 Step 1/4: Generating Windows multi-res .ico & PE .syso resources (v2.0.0.0)..."
+echo "🎨 Step 1/4: Generating Windows multi-res .ico, PE .syso & Chrome/Edge Extension ZIP..."
 go run ./tools/genwinres
+rm -f "${DIST_DIR}/EmDoc-Chrome-Edge-Extension-2.0.zip"
+(cd browser-extension && zip -qr "${DIST_DIR}/EmDoc-Chrome-Edge-Extension-2.0.zip" .)
+cp -f "${DIST_DIR}/EmDoc-Chrome-Edge-Extension-2.0.zip" "${PAYLOAD_DIR}/browser-extension.zip"
 
 build_arch() {
   local GOARCH_TARGET="$1"
@@ -66,7 +69,7 @@ echo ""
 echo "🔐 Step 4/4: Generating SHA-256 Checksums & Verifying PE Headers..."
 (
   cd "${DIST_DIR}"
-  shasum -a 256 EmDoc-Setup-2.0.exe EmDoc-Setup-2.0-x64.exe EmDoc-Setup-2.0-arm64.exe EmDoc-Portable-2.0-x64.exe EmDoc-Portable-2.0-arm64.exe > SHA256SUMS.txt
+  shasum -a 256 EmDoc-Setup-2.0.exe EmDoc-Setup-2.0-x64.exe EmDoc-Setup-2.0-arm64.exe EmDoc-Portable-2.0-x64.exe EmDoc-Portable-2.0-arm64.exe EmDoc-Chrome-Edge-Extension-2.0.zip > SHA256SUMS.txt
 )
 
 echo "=================================================================="

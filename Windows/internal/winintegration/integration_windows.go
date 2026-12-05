@@ -28,6 +28,8 @@ type IntegrationStatus struct {
 	CurrentDefaultProgID  string `json:"currentDefaultProgId"`
 	IsContextMenuEnabled  bool   `json:"isContextMenuEnabled"`
 	IsProtocolRegistered  bool   `json:"isProtocolRegistered"`
+	IsBrowserHostReady    bool   `json:"isBrowserHostReady"`
+	BrowserExtensionDir   string `json:"browserExtensionDir"`
 	ExecutablePath        string `json:"executablePath"`
 }
 
@@ -155,19 +157,30 @@ func RegisterDefaultPdfHandler(exePath string, iconPath string) error {
 	}
 	_ = setRegString(registry.CURRENT_USER, `Software\Classes\.pdf\OpenWithProgids`, ProgID, "")
 
-	// 3. Applications\EmDoc.exe
+	// 3. Applications\EmDoc.exe + App Paths\EmDoc.exe + .xfdf / .fdf ISO Form Associations
 	appBase := `Software\Classes\Applications\` + filepath.Base(exePath)
 	_ = setRegString(registry.CURRENT_USER, appBase, "FriendlyAppName", AppRegisteredName)
 	_ = setRegString(registry.CURRENT_USER, appBase+`\DefaultIcon`, "", iconRef)
-	_ = setRegString(registry.CURRENT_USER, appBase+`\SupportedTypes`, ".pdf", "")
+	for _, ext := range []string{".pdf", ".xfdf", ".fdf"} {
+		_ = setRegString(registry.CURRENT_USER, appBase+`\SupportedTypes`, ext, "")
+		_ = setRegString(registry.CURRENT_USER, `Software\Classes\`+ext+`\OpenWithProgids`, ProgID, "")
+	}
 	_ = setRegString(registry.CURRENT_USER, appBase+`\shell\open\command`, "", openCmd)
+	_ = setRegString(registry.CURRENT_USER, appBase+`\shell\print\command`, "", printCmd)
+
+	appPathsKey := `Software\Microsoft\Windows\CurrentVersion\App Paths\` + filepath.Base(exePath)
+	_ = setRegString(registry.CURRENT_USER, appPathsKey, "", exePath)
+	_ = setRegString(registry.CURRENT_USER, appPathsKey, "Path", filepath.Dir(exePath))
 
 	// 4. Default Programs Capabilities & RegisteredApplications (Windows 10 & 11 Default Apps UI)
 	_ = setRegString(registry.CURRENT_USER, CapabilitiesKeyRel, "ApplicationName", AppRegisteredName)
 	_ = setRegString(registry.CURRENT_USER, CapabilitiesKeyRel, "ApplicationDescription", "Fast 100% Offline PDF Reader, Editor, OCR & Security Workstation")
 	_ = setRegString(registry.CURRENT_USER, CapabilitiesKeyRel, "ApplicationIcon", iconRef)
 	_ = setRegString(registry.CURRENT_USER, CapabilitiesKeyRel+`\FileAssociations`, ".pdf", ProgID)
+	_ = setRegString(registry.CURRENT_USER, CapabilitiesKeyRel+`\FileAssociations`, ".xfdf", ProgID)
+	_ = setRegString(registry.CURRENT_USER, CapabilitiesKeyRel+`\FileAssociations`, ".fdf", ProgID)
 	_ = setRegString(registry.CURRENT_USER, CapabilitiesKeyRel+`\MIMEAssociations`, "application/pdf", ProgID)
+	_ = setRegString(registry.CURRENT_USER, CapabilitiesKeyRel+`\MIMEAssociations`, "application/vnd.adobe.xfdf", ProgID)
 	_ = setRegString(registry.CURRENT_USER, CapabilitiesKeyRel+`\URLAssociations`, "emdoc", ProtocolProgID)
 	_ = setRegString(registry.CURRENT_USER, `Software\RegisteredApplications`, AppRegisteredName, CapabilitiesKeyRel)
 
@@ -235,19 +248,57 @@ func RegisterExplorerContextMenus(exePath string, iconPath string) error {
 	return nil
 }
 
-// PromptSetDefaultPdfApp registers EmDoc for Default Programs and opens Windows 10/11 Default Apps settings so the user can confirm in 1 click.
+// PromptSetDefaultPdfApp registers EmDoc for Default Programs and opens Windows 11's direct per-app Default Apps page (falling back to Default Apps on Win 10).
 func PromptSetDefaultPdfApp(exePath, iconPath string) error {
 	if err := RegisterDefaultPdfHandler(exePath, iconPath); err != nil {
 		return err
 	}
 	verb, _ := syscall.UTF16PtrFromString("open")
-	uri, _ := syscall.UTF16PtrFromString("ms-settings:defaultapps")
-	return windows.ShellExecute(0, verb, uri, nil, nil, windows.SW_SHOWNORMAL)
+	deepUri, _ := syscall.UTF16PtrFromString("ms-settings:defaultapps?registeredAppUser=EmDoc%20PDF%20Workstation")
+	if err := windows.ShellExecute(0, verb, deepUri, nil, nil, windows.SW_SHOWNORMAL); err != nil {
+		fallbackUri, _ := syscall.UTF16PtrFromString("ms-settings:defaultapps")
+		return windows.ShellExecute(0, verb, fallbackUri, nil, nil, windows.SW_SHOWNORMAL)
+	}
+	return nil
+}
+
+// RegisterBrowserNativeMessagingHost registers com.emdoc.workstation for both Google Chrome and Microsoft Edge under HKCU.
+func RegisterBrowserNativeMessagingHost(exePath, extensionID string) (string, error) {
+	if exePath == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return "", err
+		}
+		exePath = exe
+	}
+	exePath, _ = filepath.Abs(exePath)
+	hostDir := filepath.Dir(exePath)
+	manifestPath := filepath.Join(hostDir, "com.emdoc.workstation.json")
+
+	origins := `"chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"`
+	if strings.TrimSpace(extensionID) != "" {
+		cleanID := strings.Trim(strings.TrimSpace(extensionID), "/")
+		cleanID = strings.TrimPrefix(cleanID, "chrome-extension://")
+		origins = fmt.Sprintf(`"chrome-extension://%s/"`, cleanID)
+	}
+	escapedExe := strings.ReplaceAll(exePath, `\`, `\\`)
+	manifestJSON := fmt.Sprintf("{\n  \"name\": \"com.emdoc.workstation\",\n  \"description\": \"EmDoc Enterprise Native Messaging Bridge\",\n  \"path\": \"%s\",\n  \"type\": \"stdio\",\n  \"allowed_origins\": [%s]\n}\n", escapedExe, origins)
+	if err := os.WriteFile(manifestPath, []byte(manifestJSON), 0644); err != nil {
+		return "", err
+	}
+
+	_ = setRegString(registry.CURRENT_USER, `Software\Google\Chrome\NativeMessagingHosts\com.emdoc.workstation`, "", manifestPath)
+	_ = setRegString(registry.CURRENT_USER, `Software\Microsoft\Edge\NativeMessagingHosts\com.emdoc.workstation`, "", manifestPath)
+	return manifestPath, nil
 }
 
 func CheckStatus() IntegrationStatus {
 	exe, _ := os.Executable()
-	st := IntegrationStatus{ExecutablePath: exe}
+	extDir := ""
+	if exe != "" {
+		extDir = filepath.Join(filepath.Dir(exe), "browser-extension")
+	}
+	st := IntegrationStatus{ExecutablePath: exe, BrowserExtensionDir: extDir}
 
 	if k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pdf\UserChoice`, registry.QUERY_VALUE); err == nil {
 		if prog, _, errVal := k.GetStringValue("ProgId"); errVal == nil {
@@ -266,6 +317,11 @@ func CheckStatus() IntegrationStatus {
 
 	if k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Classes\emdoc\shell\open\command`, registry.QUERY_VALUE); err == nil {
 		st.IsProtocolRegistered = true
+		k.Close()
+	}
+
+	if k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Google\Chrome\NativeMessagingHosts\com.emdoc.workstation`, registry.QUERY_VALUE); err == nil {
+		st.IsBrowserHostReady = true
 		k.Close()
 	}
 

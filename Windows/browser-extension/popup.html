@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>EmDoc Enterprise Companion</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="hdr">
+    <div class="logo">PDF</div>
+    <div>
+      <strong>EmDoc Enterprise</strong>
+      <span class="sub">Chrome &amp; Edge Companion v2.0</span>
+    </div>
+    <span class="badge" id="bridge-badge">Local Bridge</span>
+  </header>
+
+  <section class="tab-card" id="active-tab-box">
+    <div class="tab-label" id="tab-kind-label">ACTIVE BROWSER TAB</div>
+    <div class="tab-url" id="tab-url-text">Checking active tab…</div>
+  </section>
+
+  <section class="actions">
+    <button class="btn primary" id="btn-open-emdoc">Open Active PDF / URL in EmDoc</button>
+    <div class="grid2">
+      <button class="btn" id="btn-ocr-emdoc">Open &amp; Run Neural OCR</button>
+      <button class="btn" id="btn-sign-emdoc">X.509 Digital Sign</button>
+      <button class="btn" id="btn-redact-emdoc">Smart PII Redact</button>
+      <button class="btn" id="btn-capture-page">Web Page → Clean PDF</button>
+    </div>
+  </section>
+
+  <section class="drop-box" id="hash-drop">
+    <strong>Local Air-Gapped PDF SHA-256 Inspector</strong>
+    <span>Drop or click to verify any local PDF's SHA-256 &amp; page count (0 bytes uploaded)</span>
+    <input type="file" id="file-in" accept=".pdf,application/pdf" hidden />
+    <div id="hash-result" class="hash-res hidden"></div>
+  </section>
+
+  <footer class="ftr">
+    <span>100% On-Device • Zero Cloud Telemetry</span>
+    <span id="ext-id-copy" style="cursor:pointer;color:#60a5fa;" title="Click to copy Extension ID for Native Messaging">Copy ID</span>
+  </footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>

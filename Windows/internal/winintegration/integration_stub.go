@@ -12,6 +12,8 @@ type IntegrationStatus struct {
 	CurrentDefaultProgID string `json:"currentDefaultProgId"`
 	IsContextMenuEnabled bool   `json:"isContextMenuEnabled"`
 	IsProtocolRegistered bool   `json:"isProtocolRegistered"`
+	IsBrowserHostReady   bool   `json:"isBrowserHostReady"`
+	BrowserExtensionDir  string `json:"browserExtensionDir"`
 	ExecutablePath       string `json:"executablePath"`
 }
 
@@ -30,6 +32,10 @@ func RegisterDefaultPdfHandler(exePath string, iconPath string) error { return n
 func RegisterExplorerContextMenus(exePath string, iconPath string) error { return nil }
 
 func PromptSetDefaultPdfApp(exePath, iconPath string) error { return nil }
+
+func RegisterBrowserNativeMessagingHost(exePath, extensionID string) (string, error) {
+	return "", nil
+}
 
 func CheckStatus() IntegrationStatus {
 	exe, _ := os.Executable()

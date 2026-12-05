@@ -178,9 +178,18 @@ extension DocumentViewModel {
             return
         }
 
-        // Check if we already have OCR blocks for this page
+        // Check if we already have OCR or cached vector blocks for this page
         if let cached = cachedOcrBlocks[currentPageIndex], !cached.isEmpty {
             self.textBlocks = cached
+            extractTextForCurrentPage()
+            return
+        }
+        let curAnnotCount = pdfKitDoc?.page(at: currentPageIndex)?.annotations.count ?? 0
+        if let vCached = cachedVectorBlocks[currentPageIndex],
+           vCached.annotCount == curAnnotCount,
+           !vCached.blocks.isEmpty {
+            let existingManual = self.textBlocks.filter { $0.id.hasPrefix("manual_tb_") }
+            self.textBlocks = vCached.blocks + existingManual.filter { m in !vCached.blocks.contains(where: { $0.id == m.id }) }
             extractTextForCurrentPage()
             return
         }
@@ -223,6 +232,7 @@ extension DocumentViewModel {
             self.availableFontFamilies = SystemFontResolver.shared.buildCategorizedFontFamilies(documentFonts: documentFonts)
 
             let existingManual = self.textBlocks.filter { $0.id.hasPrefix("manual_tb_") }
+            self.cachedVectorBlocks[currentPageIndex] = (curAnnotCount, candidateBlocks)
             self.textBlocks = candidateBlocks + existingManual.filter { m in !candidateBlocks.contains(where: { $0.id == m.id }) }
             extractTextForCurrentPage()
             return
@@ -598,6 +608,7 @@ extension DocumentViewModel {
 
     public func commitTextBlockEdit(id: String, newText: String) {
         guard currentPageIndex < pageCount else { return }
+        cachedVectorBlocks.removeValue(forKey: currentPageIndex)
         isCommittingEdit = true
         defer { isCommittingEdit = false }
 

@@ -6,4 +6,6 @@ Mac/build/
 Mac/scratch_cache/
 Mac/.cache/
 Windows/cmd/installer/payload/*.gz
+Windows/cmd/installer/payload/*.zip
 Windows/dist/*.exe
+Windows/dist/*.zip

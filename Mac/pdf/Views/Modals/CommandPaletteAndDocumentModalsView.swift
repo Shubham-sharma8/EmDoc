@@ -298,6 +298,32 @@ public struct CommandPaletteModalView: View {
             },
             CommandPaletteItem(id: "ent.batch_pipeline", title: "Enterprise Batch Pipeline Processor…", subtitle: "Run automated multi-file Bates, Watermark, Archive or Markdown workflows", category: "Tools", icon: "gearshape.2.fill", shortcut: "") {
                 workspaceManager.showBatchPipelineModal = true
+            },
+            CommandPaletteItem(id: "ent.pdfa_export", title: "Export ISO 19005 PDF/A-2b Archive…", subtitle: "Save standards-tagged long-term archival PDF copy", category: "Convert", icon: "archivebox.fill", shortcut: "") {
+                guard let v = vm else { return }
+                let sp = NSSavePanel()
+                sp.allowedContentTypes = [.pdf]
+                sp.nameFieldStringValue = (v.currentUrl?.deletingPathExtension().lastPathComponent ?? "Document") + "_PDFA2b.pdf"
+                if sp.runModal() == .OK, let dest = sp.url {
+                    _ = v.exportPdfAArchiveCopy(to: dest)
+                }
+            },
+            CommandPaletteItem(id: "ent.poster_tile", title: "Poster / Blueprint 2×2 Tile Split…", subtitle: "Tile oversized pages across 2×2 standard sheets with overlap & cut marks", category: "Page", icon: "square.grid.3x3.topleft.filled", shortcut: "") {
+                guard let v = vm, let tiled = v.generatePosterTiledDocument(gridDimension: 2) else { return }
+                let sp = NSSavePanel()
+                sp.allowedContentTypes = [.pdf]
+                sp.nameFieldStringValue = (v.currentUrl?.deletingPathExtension().lastPathComponent ?? "Blueprint") + "_Tiled2x2.pdf"
+                if sp.runModal() == .OK, let dest = sp.url {
+                    _ = tiled.write(to: dest)
+                }
+            },
+            CommandPaletteItem(id: "ent.xfdf_export", title: "Export ISO 19444 XFDF Annotations (.xfdf)…", subtitle: "Export standard XML annotations for SharePoint / iManage / DMS", category: "File", icon: "chevron.left.forwardslash.chevron.right", shortcut: "") {
+                guard let v = vm else { return }
+                let sp = NSSavePanel()
+                sp.nameFieldStringValue = (v.currentUrl?.deletingPathExtension().lastPathComponent ?? "Document") + ".xfdf"
+                if sp.runModal() == .OK, let dest = sp.url {
+                    try? Data(v.exportAnnotationsToXfdfString().utf8).write(to: dest)
+                }
             }
         ]
     }

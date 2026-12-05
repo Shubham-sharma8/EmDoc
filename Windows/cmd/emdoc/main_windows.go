@@ -3,7 +3,11 @@
 package main
 
 import (
+	"encoding/binary"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,17 +19,64 @@ import (
 	"github.com/jchv/go-webview2"
 )
 
+func runNativeMessagingLoop() {
+	exe, _ := os.Executable()
+	for {
+		var msgLen uint32
+		if err := binary.Read(os.Stdin, binary.LittleEndian, &msgLen); err != nil {
+			return
+		}
+		if msgLen == 0 || msgLen > 8*1024*1024 {
+			return
+		}
+		buf := make([]byte, msgLen)
+		if _, err := io.ReadFull(os.Stdin, buf); err != nil {
+			return
+		}
+		var req map[string]string
+		_ = json.Unmarshal(buf, &req)
+
+		q := url.Values{}
+		q.Set("cmd", req["cmd"])
+		if req["url"] != "" {
+			q.Set("url", req["url"])
+		}
+		if req["title"] != "" {
+			q.Set("title", req["title"])
+		}
+		if req["text"] != "" {
+			q.Set("text", req["text"])
+		}
+		deepUri := "emdoc://browser?" + q.Encode()
+
+		if !ui.TryForwardToRunningInstance([]string{deepUri}) && exe != "" {
+			_ = winintegration.LaunchDetached(exe, deepUri)
+		}
+
+		respBytes, _ := json.Marshal(map[string]any{"ok": true, "version": "2.0.0"})
+		_ = binary.Write(os.Stdout, binary.LittleEndian, uint32(len(respBytes)))
+		_, _ = os.Stdout.Write(respBytes)
+	}
+}
+
 func main() {
 	args := os.Args[1:]
 
-	// 1. Handle Explorer Right-Click Quick CLI Operations
+	// 1. Handle Chrome / Microsoft Edge Native Messaging & Explorer Right-Click CLI Operations
 	if len(args) >= 1 {
-		switch args[0] {
+		a0 := args[0]
+		if a0 == "--native-messaging" || strings.HasPrefix(a0, "chrome-extension://") || strings.HasPrefix(a0, "extension://") {
+			runNativeMessagingLoop()
+			return
+		}
+
+		switch a0 {
 		case "--register-default":
 			exe, _ := os.Executable()
 			ico := filepath.Join(filepath.Dir(exe), "EmDoc.ico")
 			_ = winintegration.RegisterDefaultPdfHandler(exe, ico)
 			_ = winintegration.RegisterExplorerContextMenus(exe, ico)
+			_, _ = winintegration.RegisterBrowserNativeMessagingHost(exe, "")
 			return
 
 		case "--unregister":
@@ -54,13 +105,19 @@ func main() {
 					winintegration.ShowMessageBox("EmDoc Image to PDF", "Conversion failed: "+err.Error(), 0x10)
 					return
 				}
-				// Continue and open the newly created PDF directly in EmDoc!
 				args = []string{outPath}
 			}
 
 		case "--quick-markdown":
 			if len(args) >= 2 {
-				args = []string{args[1]}
+				absP, _ := filepath.Abs(args[1])
+				args = []string{"emdoc://action?cmd=markdown&path=" + url.QueryEscape(absP)}
+			}
+
+		case "--print":
+			if len(args) >= 2 {
+				absP, _ := filepath.Abs(args[1])
+				args = []string{"emdoc://action?cmd=print&path=" + url.QueryEscape(absP)}
 			}
 		}
 	}
@@ -72,15 +129,16 @@ func main() {
 		}
 	}
 
-	// 2. Single-Instance Check: forward files to existing EmDoc window as new tabs!
+	// 2. Single-Instance Check: forward files/deep-links to existing EmDoc window as new tabs!
 	if ui.TryForwardToRunningInstance(initialFiles) {
 		return
 	}
 
-	// 3. Ensure file associations & Open-With handler are registered for this user
+	// 3. Ensure file associations, Open-With handler & Chrome/Edge bridge are registered
 	if exe, err := os.Executable(); err == nil {
 		ico := filepath.Join(filepath.Dir(exe), "EmDoc.ico")
 		_ = winintegration.RegisterDefaultPdfHandler(exe, ico)
+		_, _ = winintegration.RegisterBrowserNativeMessagingHost(exe, "")
 	}
 
 	// 4. Start Local Air-Gapped Loopback Workstation Engine

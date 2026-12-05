@@ -471,11 +471,13 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 		st, _ := f.Stat()
 		w.Header().Set("Content-Type", "application/pdf")
 		w.Header().Set("Cache-Control", "no-store")
+		var modTime time.Time
 		if st != nil {
+			modTime = st.ModTime()
 			w.Header().Set("X-EmDoc-ModTime", fmt.Sprintf("%d", st.ModTime().UnixMilli()))
 			w.Header().Set("X-EmDoc-FileSize", fmt.Sprintf("%d", st.Size()))
 		}
-		_, _ = io.Copy(w, f)
+		http.ServeContent(w, r, filepath.Base(p), modTime, f)
 
 	case "/file/stat":
 		p := r.URL.Query().Get("path")
@@ -615,6 +617,52 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		_ = winintegration.OpenExternalURL(req.URL)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+
+	case "/win/open-extension-folder":
+		st := winintegration.CheckStatus()
+		extDir := st.BrowserExtensionDir
+		if extDir == "" {
+			if abs, err := filepath.Abs("browser-extension"); err == nil {
+				extDir = abs
+			}
+		}
+		_ = winintegration.RevealInExplorer(extDir)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "extensionDir": extDir})
+
+	case "/win/register-browser-host":
+		var req struct {
+			ExtensionID string `json:"extensionId"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		exe, _ := os.Executable()
+		manifestPath, err := winintegration.RegisterBrowserNativeMessagingHost(exe, req.ExtensionID)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "manifestPath": manifestPath, "status": winintegration.CheckStatus()})
+
+	case "/pdf/pdfa-export":
+		var req struct {
+			Path   string `json:"path"`
+			Title  string `json:"title"`
+			Author string `json:"author"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		defName := strings.TrimSuffix(filepath.Base(req.Path), filepath.Ext(req.Path)) + "_PDFA2b.pdf"
+		outPath, _ := winintegration.SaveFileDialog("Save ISO PDF/A-2b Archive", defName, "pdf", nil)
+		if outPath == "" {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true})
+			return
+		}
+		if err := pdfengine.ExportToPdfA(req.Path, outPath, req.Title, req.Author); err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": outPath})
 
 	case "/qr-preview":
 		text := r.URL.Query().Get("text")

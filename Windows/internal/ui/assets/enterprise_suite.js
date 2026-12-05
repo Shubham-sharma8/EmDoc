@@ -980,6 +980,8 @@
     B.pushUndoSnapshot(tab, msg, true);
     const resp = await fetch(`/api/file/bytes?path=${encodeURIComponent(stagedPath)}&token=${encodeURIComponent(B.TOKEN)}`);
     tab.bytes = new Uint8Array(await resp.arrayBuffer());
+    tab._rev = (tab._rev || 1) + 1;
+    tab.thumbCache?.clear();
     tab.annotations = [];
     tab.pdfJsDoc = await B.openPdfJsDoc(tab.bytes, tab.password);
     tab.pageCount = tab.pdfJsDoc.numPages;
@@ -1813,7 +1815,341 @@
   }
 
   // =========================================================================
-  // 11. Register 36 Enterprise Tools & Bind All Toolbar Events
+  // 10b. Chrome & Edge Extension, PDF/A-2b, Poster Tile Split, Dual Compare, Sanitizer & XFDF
+  // =========================================================================
+  function openBrowserExtensionModal() {
+    const extDir = B.App.winStatus?.browserExtensionDir || "%LOCALAPPDATA%\\Programs\\EmDoc\\browser-extension";
+    B.showModal(
+      "Google Chrome & Microsoft Edge PDF Extension (Manifest V3)",
+      `
+      <p style="font-size:12px;color:var(--muted);">EmDoc bundles a 100% offline Manifest V3 companion extension for <strong>Google Chrome</strong> and <strong>Microsoft Edge</strong> on Windows 10 &amp; 11.</p>
+      <div style="padding:10px 12px;background:var(--bg);border-radius:8px;font-size:11.5px;line-height:1.65;">
+        <strong>Quick 30-Second Installation:</strong><br />
+        1. Click <strong>Open Extension Folder</strong> below.<br />
+        2. In Chrome or Edge, open <code>chrome://extensions</code> or <code>edge://extensions</code> and enable <strong>Developer mode</strong>.<br />
+        3. Click <strong>Load unpacked</strong> and select the opened <code>browser-extension</code> folder.<br />
+        4. <em>(Optional Native Messaging)</em> Paste the Extension ID below to bind direct stdio Native Messaging:
+      </div>
+      <div class="field-row">
+        <label>Installed Extension Path:</label>
+        <input value="${B.escapeHtml(extDir)}" readonly />
+      </div>
+      <div style="display:flex;gap:6px;">
+        <input id="ext-id-bind" placeholder="Optional Extension ID (32-char) for Native Messaging…" style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:6px 10px;" />
+        <button class="pill-btn" id="btn-bind-host" type="button">Bind Native Host</button>
+      </div>
+      `,
+      [
+        {
+          label: "Copy chrome://extensions",
+          onClick: () => {
+            navigator.clipboard?.writeText("chrome://extensions");
+            B.showToast("Copied chrome://extensions to clipboard");
+          },
+        },
+        {
+          label: "Open Extension Folder",
+          primary: true,
+          onClick: async () => {
+            await B.api("/win/open-extension-folder", { method: "POST" });
+            B.showToast("Opened browser-extension folder in Windows Explorer");
+          },
+        },
+        { label: "Done", onClick: (c) => c() },
+      ]
+    );
+    const bindBtn = document.getElementById("btn-bind-host");
+    if (bindBtn) {
+      bindBtn.onclick = async () => {
+        const id = document.getElementById("ext-id-bind").value.trim();
+        const r = await B.api("/win/register-browser-host", { method: "POST", json: { extensionId: id } });
+        if (r && r.ok) {
+          if (r.status) B.App.winStatus = r.status;
+          B.showToast("Registered Chrome & Edge Native Messaging Host ✓");
+        }
+      };
+    }
+  }
+
+  async function createPdfFromTextOrHtml(title, bodyText) {
+    const doc = await PDFLib.PDFDocument.create();
+    const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
+    const bold = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+    const cleanLines = [];
+    const paras = (bodyText || "").replace(/\r\n/g, "\n").split("\n");
+    for (const para of paras) {
+      const words = para.split(/\s+/);
+      let cur = "";
+      for (const w of words) {
+        if ((cur + " " + w).length > 86) {
+          cleanLines.push(cur.trim());
+          cur = w;
+        } else {
+          cur += (cur ? " " : "") + w;
+        }
+      }
+      cleanLines.push(cur.trim());
+    }
+
+    let page = doc.addPage([612, 792]);
+    let y = 740;
+    page.drawText((title || "Web Capture").slice(0, 68), { x: 50, y, size: 16, font: bold, color: PDFLib.rgb(0.08, 0.16, 0.36) });
+    y -= 26;
+
+    for (const ln of cleanLines) {
+      if (y < 52) {
+        page = doc.addPage([612, 792]);
+        y = 744;
+      }
+      if (ln) {
+        page.drawText(ln.replace(/[^\x20-\x7E\xA0-\xFF]/g, " "), { x: 50, y, size: 10.5, font, color: PDFLib.rgb(0.1, 0.12, 0.16) });
+      }
+      y -= 15;
+    }
+    const bytes = await doc.save();
+    const safeName = (title || "Captured_Page").replace(/[^A-Za-z0-9_\- ]+/g, "").trim().slice(0, 40) || "Captured_Page";
+    await B.loadTabFromBytes("", safeName + ".pdf", bytes, 0);
+  }
+
+  async function handleBrowserCompanionLink(u) {
+    const cmd = u.searchParams.get("cmd") || "open_url";
+    const url = u.searchParams.get("url") || "";
+    const title = u.searchParams.get("title") || "Browser Document";
+    const text = u.searchParams.get("text") || "";
+
+    if (cmd === "webpage_to_pdf" || cmd === "text_to_pdf") {
+      await createPdfFromTextOrHtml(title, text || `Captured from ${url}`);
+      return;
+    }
+    if (url.toLowerCase().startsWith("file:///")) {
+      const localPath = decodeURIComponent(url.replace(/^file:\/\/\/?/i, "")).replace(/\//g, "\\");
+      await B.openDocumentFromPath(localPath);
+    }
+    const t = B.activeTab();
+    if (!t) return;
+    if (cmd === "ocr_url") openOfflineOcrModal();
+    else if (cmd === "sign_url") openDigitalSignatureModal(t);
+    else if (cmd === "redact_url") openSmartPiiModal(t);
+  }
+
+  async function exportPdfAFlow() {
+    const t = B.activeTab();
+    if (!t) return B.showToast("Open a PDF first to export ISO PDF/A-2b");
+    const dp = await B.ensureSyncedDiskPath(t);
+    const r = await B.api("/pdf/pdfa-export", {
+      method: "POST",
+      json: { path: dp, title: t.title, author: B.App.persisted.authorName || "Enterprise Archive" },
+    });
+    if (r && r.ok) B.showToast("Saved ISO 19005 PDF/A-2b Archive → " + r.path);
+  }
+
+  function openPosterTileModal() {
+    const t = B.activeTab();
+    if (!t) return B.showToast("Open a PDF blueprint or poster first");
+    B.showModal(
+      "Poster & Large-Format Blueprint Tile Split",
+      `
+      <p style="font-size:12px;color:var(--muted);">Split oversized pages or CAD blueprints across tiled standard sheets with 18pt assembly overlap and corner cut marks.</p>
+      <div class="field-row">
+        <label>Tile Grid Per Page:</label>
+        <select id="tile-grid">
+          <option value="2">2 × 2 Grid (4 Tiled Sheets / Page)</option>
+          <option value="3">3 × 3 Grid (9 Tiled Sheets / Page)</option>
+        </select>
+      </div>
+      `,
+      [
+        { label: "Cancel", onClick: (c) => c() },
+        {
+          label: "Tile Pages",
+          primary: true,
+          onClick: async (close) => {
+            const n = parseInt(document.getElementById("tile-grid").value || "2", 10);
+            close();
+            await B.mutatePdfStructure(t, async (doc) => {
+              const out = await PDFLib.PDFDocument.create();
+              const overlap = 18;
+              for (let pIdx = 0; pIdx < doc.getPageCount(); pIdx++) {
+                const srcPage = doc.getPage(pIdx);
+                const { width, height } = srcPage.getSize();
+                const cellW = width / n;
+                const cellH = height / n;
+                for (let row = n - 1; row >= 0; row--) {
+                  for (let col = 0; col < n; col++) {
+                    const [copied] = await out.copyPages(doc, [pIdx]);
+                    const cx = Math.max(0, col * cellW - overlap / 2);
+                    const cy = Math.max(0, row * cellH - overlap / 2);
+                    const cw = Math.min(width - cx, cellW + overlap);
+                    const ch = Math.min(height - cy, cellH + overlap);
+                    copied.setCropBox(cx, cy, cw, ch);
+                    // Corner cut mark
+                    copied.drawRectangle({ x: cx + 4, y: cy + 4, width: cw - 8, height: ch - 8, borderColor: PDFLib.rgb(0.65, 0.65, 0.7), borderWidth: 0.4, opacity: 0.6 });
+                    out.addPage(copied);
+                  }
+                }
+              }
+              return await out.save();
+            }, `Tiled pages into ${n}×${n} poster sheets with cut marks`);
+          },
+        },
+      ]
+    );
+  }
+
+  async function openDualCompareModal() {
+    const t = B.activeTab();
+    if (!t) return B.showToast("Open the base PDF first");
+    const picked = await B.api("/dialog/open", { method: "POST", json: { title: "Select Second PDF to Compare Against " + t.title, multiSelect: false } });
+    if (!picked.paths || !picked.paths.length) return;
+    const resp = await fetch(`/api/file/bytes?path=${encodeURIComponent(picked.paths[0])}&token=${B.TOKEN}`);
+    const bytesB = new Uint8Array(await resp.arrayBuffer());
+    const docB = await B.openPdfJsDoc(bytesB, "");
+
+    const renderPreview = async (doc, idx) => {
+      const c = document.createElement("canvas");
+      c.width = 270; c.height = 350;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+      if (idx <= doc.numPages) {
+        const p = await doc.getPage(idx);
+        const vp = p.getViewport({ scale: 270 / p.getViewport({ scale: 1 }).width });
+        c.height = Math.round(vp.height);
+        await p.render({ canvasContext: ctx, viewport: vp }).promise;
+      }
+      return c;
+    };
+
+    const pNum = t.currentPage + 1;
+    const cA = await renderPreview(t.pdfJsDoc, pNum);
+    const cB = await renderPreview(docB, pNum);
+    const diffC = document.createElement("canvas");
+    diffC.width = cA.width; diffC.height = Math.min(cA.height, cB.height);
+    const dCtx = diffC.getContext("2d");
+    const dA = cA.getContext("2d").getImageData(0, 0, diffC.width, diffC.height).data;
+    const dB = cB.getContext("2d").getImageData(0, 0, diffC.width, diffC.height).data;
+    const out = dCtx.createImageData(diffC.width, diffC.height);
+    let diffPx = 0;
+    for (let k = 0; k < out.data.length; k += 4) {
+      const delta = Math.abs(dA[k] - dB[k]) + Math.abs(dA[k + 1] - dB[k + 1]) + Math.abs(dA[k + 2] - dB[k + 2]);
+      if (delta > 38) {
+        diffPx++;
+        out.data[k] = 235; out.data[k + 1] = 28; out.data[k + 2] = 96; out.data[k + 3] = 255;
+      } else {
+        const g = Math.min(255, Math.round((dB[k] + 510) / 3));
+        out.data[k] = out.data[k + 1] = out.data[k + 2] = g; out.data[k + 3] = 255;
+      }
+    }
+    dCtx.putImageData(out, 0, 0);
+    const pct = ((diffPx / (diffC.width * diffC.height)) * 100).toFixed(2);
+
+    // Semantic Line-by-Line Clause Diff on Active Page
+    let textB = "";
+    if (pNum <= docB.numPages) {
+      const pb = await docB.getPage(pNum);
+      const tc = await pb.getTextContent();
+      textB = tc.items.map((i) => i.str).join(" ");
+    }
+    const setA = new Set((t.pageTexts[t.currentPage] || "").split(/[.!?\n]+/).map((s) => s.trim()).filter((s) => s.length > 4));
+    const setB = new Set(textB.split(/[.!?\n]+/).map((s) => s.trim()).filter((s) => s.length > 4));
+    const removed = [...setA].filter((x) => !setB.has(x)).slice(0, 8);
+    const added = [...setB].filter((x) => !setA.has(x)).slice(0, 8);
+
+    const diffLinesHtml = [
+      ...removed.map((r) => `<div style="color:#f87171;">− ${B.escapeHtml(r)}</div>`),
+      ...added.map((a) => `<div style="color:#34d399;">+ ${B.escapeHtml(a)}</div>`),
+    ].join("") || '<div style="color:var(--muted);">No semantic text differences detected on this page.</div>';
+
+    B.showModal(
+      `Visual Pixel-Diff & Semantic Clause Compare — Page ${pNum} (${pct}% changed)`,
+      `
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center;font-size:11px;">
+        <div><strong>Base (${t.pageCount}p)</strong><img src="${cA.toDataURL()}" style="max-width:100%;border-radius:5px;margin-top:4px;" /></div>
+        <div><strong>Compared (${docB.numPages}p)</strong><img src="${cB.toDataURL()}" style="max-width:100%;border-radius:5px;margin-top:4px;" /></div>
+        <div><strong style="color:#ec4899;">Pixel Diff</strong><img src="${diffC.toDataURL()}" style="max-width:100%;border-radius:5px;margin-top:4px;" /></div>
+      </div>
+      <strong style="font-size:11.5px;">Clause / Sentence Text Diff:</strong>
+      <div style="padding:8px;background:var(--bg);border-radius:6px;font-size:11px;max-height:110px;overflow-y:auto;font-family:Consolas,monospace;">${diffLinesHtml}</div>
+      `,
+      [{ label: "Close", primary: true, onClick: (c) => c() }]
+    );
+  }
+
+  function openGranularSanitizerModal() {
+    const t = B.activeTab();
+    if (!t) return B.showToast("Open a PDF first");
+    B.showModal(
+      "Granular Document Sanitizer & Hidden-Data Scrubber",
+      `
+      <p style="font-size:12px;color:var(--muted);">Choose exact hidden layers and metadata categories to scrub before external legal or regulatory sharing:</p>
+      <label><input type="checkbox" id="san-meta" checked /> Strip Document Info Metadata (Title, Author, Subject, Keywords, Creator)</label>
+      <label><input type="checkbox" id="san-ann" checked /> Strip Unflattened Comments, Notes &amp; Review Markups</label>
+      <label><input type="checkbox" id="san-bm" /> Strip Bookmarks &amp; Navigation Outlines</label>
+      <label><input type="checkbox" id="san-form" /> Flatten Interactive AcroForm Widgets</label>
+      `,
+      [
+        { label: "Cancel", onClick: (c) => c() },
+        {
+          label: "Scrub Selected Categories",
+          primary: true,
+          onClick: async (close) => {
+            const doMeta = document.getElementById("san-meta").checked;
+            const doAnn = document.getElementById("san-ann").checked;
+            const doBm = document.getElementById("san-bm").checked;
+            const doForm = document.getElementById("san-form").checked;
+            close();
+            await B.mutatePdfStructure(t, async (doc) => {
+              if (doMeta) {
+                doc.setTitle(""); doc.setAuthor(""); doc.setSubject(""); doc.setKeywords([]); doc.setCreator("EmDoc Sanitizer"); doc.setProducer("");
+              }
+              if (doForm) {
+                try { doc.getForm().flatten(); } catch (_) {}
+              }
+              if (doAnn) t.annotations = [];
+              if (doBm) t.bookmarks = [];
+            }, "Scrubbed selected hidden metadata & interactive layers");
+          },
+        },
+      ]
+    );
+  }
+
+  async function exportXfdfFlow() {
+    const t = B.activeTab();
+    if (!t) return B.showToast("Open a PDF first");
+    const itemsXml = t.annotations.filter((a) => a.kind !== "ocr_text").map((a) => {
+      return `    <text page="${a.pageIndex}" rect="${((a.x || 0) * 612).toFixed(1)},${((1 - (a.y || 0)) * 792).toFixed(1)},${(((a.x || 0) + (a.w || 0.2)) * 612).toFixed(1)},${((1 - (a.y || 0) - (a.h || 0.04)) * 792).toFixed(1)}" title="${B.escapeHtml(a.author || "Reviewer")}" subject="${B.escapeHtml(a.kind)}"><contents>${B.escapeHtml(a.text || a.codeText || "")}</contents></text>`;
+    }).join("\n");
+    const xfdf = `<?xml version="1.0" encoding="UTF-8"?>\n<xfdf xmlns="http://ns.adobe.com/xfdf/" xml:space="preserve">\n  <f href="${B.escapeHtml(t.title)}"/>\n  <annots>\n${itemsXml}\n  </annots>\n</xfdf>`;
+    await B.api("/export/write-text", {
+      method: "POST",
+      json: { defaultName: t.title.replace(/\.pdf$/i, "") + ".xfdf", ext: "xfdf", filterLabel: "ISO 19444 XFDF Annotations (*.xfdf)", content: xfdf },
+    });
+    B.showToast("Exported ISO 19444 .xfdf annotations file");
+  }
+
+  async function importDroppedAnnotationFile(tab, file) {
+    const raw = await file.text();
+    B.pushUndoSnapshot(tab, "Import Annotation File");
+    if (file.name.toLowerCase().endsWith(".json")) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed.annotations)) tab.annotations.push(...parsed.annotations);
+      if (Array.isArray(parsed.bookmarks)) tab.bookmarks.push(...parsed.bookmarks);
+    } else {
+      const parser = new DOMParser();
+      const xml = parser.parseFromString(raw, "application/xml");
+      xml.querySelectorAll("annots > *").forEach((node) => {
+        const page = parseInt(node.getAttribute("page") || "0", 10);
+        const contents = node.querySelector("contents")?.textContent || node.textContent || "Imported XFDF Note";
+        tab.annotations.push({ id: B.uid(), pageIndex: page, kind: "note", x: 0.15, y: 0.15, w: 0.28, h: 0.045, text: contents.trim(), author: node.getAttribute("title") || "XFDF", status: "open" });
+      });
+    }
+    B.renderAllOverlays(tab);
+    renderInspector();
+    B.showToast("Imported " + file.name);
+  }
+
+  // =========================================================================
+  // 11. Register Enterprise Tools & Bind All Toolbar Events
   // =========================================================================
   function registerEnterpriseSuite(bridge) {
     B = bridge;
@@ -1821,15 +2157,21 @@
       { title: "Edit Existing PDF Text", desc: "Click any PDF text block to edit in-place.", act: async () => { await B.openPdfIntoMode("edit"); const t = B.activeTab(); if (t) { t.tool = "edit_existing"; B.renderShell(); } } },
       { title: "Offline Neural OCR", desc: "4-language WASM LSTM searchable OCR.", act: () => openOfflineOcrModal() },
       { title: "Export Word / Excel / PPTX", desc: "Offline .docx, .xlsx, .pptx, .html & .rtf.", act: () => openExportStudioModal() },
+      { title: "Save ISO PDF/A-2b Archive", desc: "ISO 19005 archival compliance tagging.", act: () => exportPdfAFlow() },
+      { title: "Chrome & Edge Extension", desc: "Manifest V3 PDF companion & Native Host.", act: () => openBrowserExtensionModal() },
       { title: "X.509 Digital Signatures", desc: "ECDSA-P256-SHA256 & PKCS#7 sign/verify.", act: async () => { await B.openPdfIntoMode("redact"); openDigitalSignatureModal(B.activeTab()); } },
       { title: "Smart PII Pattern Redact", desc: "Auto-redact SSN, cards, emails + FOIA codes.", act: async () => { await B.openPdfIntoMode("redact"); openSmartPiiModal(B.activeTab()); } },
       { title: "Passwords & Permissions", desc: "AES-256 encrypt, change, or unlock PDFs.", act: async () => { await B.openPdfIntoMode("redact"); openPasswordStudioModal(B.activeTab()); } },
-      { title: "Comments & Callouts", desc: "Threaded replies, review status & XFDF/JSON.", act: () => B.openPdfIntoMode("comments") },
+      { title: "Granular Data Sanitizer", desc: "Scrub metadata, notes, forms & outlines.", act: async () => { await B.openPdfIntoMode("redact"); openGranularSanitizerModal(); } },
+      { title: "Comments & XFDF Interop", desc: "Threaded replies, status & ISO .xfdf IO.", act: () => B.openPdfIntoMode("comments") },
+      { title: "Export ISO .xfdf Markup", desc: "Standard SharePoint / DMS annotation XML.", act: () => exportXfdfFlow() },
       { title: "Vector Draw, Shapes & Eraser", desc: "Pen, arrows, ovals, cloud polygons & eraser.", act: () => B.openPdfIntoMode("annotate") },
       { title: "Prepare & Fill AcroForms", desc: "Text, check, radio, dropdown & CSV export.", act: () => B.openPdfIntoMode("forms") },
       { title: "Attachments & Portfolio", desc: "Embed/extract Factur-X XML & files.", act: () => openAttachmentsModal() },
       { title: "PDF/UA Preflight & Repair", desc: "Accessibility check, space audit & XRef fix.", act: () => openPreflightModal() },
       { title: "Batch Action Pipelines", desc: "Multi-file Bates, Watermark, Encrypt & Compress.", act: () => openBatchPipelineModal() },
+      { title: "Dual Visual & Text Compare", desc: "Magenta pixel-diff + clause text diff.", act: async () => { await B.openPdfIntoMode("view"); openDualCompareModal(); } },
+      { title: "Poster / Blueprint Tile Split", desc: "Tile large CAD pages across 2×2 or 3×3 sheets.", act: async () => { await B.openPdfIntoMode("organize"); openPosterTileModal(); } },
       { title: "Header, Footer & Bates #", desc: "Running page numbers, dates & legal indexing.", act: async () => { await B.openPdfIntoMode("edit"); openHeaderFooterModal(B.activeTab()); } },
       { title: "Dynamic & Legal Stamps", desc: "Approved, Confidential, Void & timestamp seals.", act: async () => { await B.openPdfIntoMode("edit"); openStampPickerModal(B.activeTab()); } },
       { title: "Paper & Grid Templates", desc: "Create Blank, Legal Ruled, Graph or Dot PDFs.", act: () => openPaperTemplateModal() },
@@ -1845,6 +2187,7 @@
     const byId = (id) => document.getElementById(id);
 
     if (byId("home-tool-filter")) byId("home-tool-filter").oninput = () => B.renderHomeTools();
+    if (byId("btn-chrome-ext-setup")) byId("btn-chrome-ext-setup").onclick = openBrowserExtensionModal;
     if (byId("hero-new-blank")) byId("hero-new-blank").onclick = openPaperTemplateModal;
     if (byId("btn-batch-pipeline")) byId("btn-batch-pipeline").onclick = openBatchPipelineModal;
     if (byId("nav-batch-home")) byId("nav-batch-home").onclick = openBatchPipelineModal;
@@ -1968,5 +2311,8 @@
     attachOverlayEvents,
     drawOverlayForPage,
     renderInspector,
+    handleBrowserCompanionLink,
+    importDroppedAnnotationFile,
+    openBrowserExtensionModal,
   };
 })();

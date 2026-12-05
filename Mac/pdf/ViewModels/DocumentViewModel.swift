@@ -818,6 +818,7 @@ public final class DocumentViewModel: ObservableObject {
     @Published public var isLoupeActive: Bool = false
     @Published public var embeddedAttachments: [EnterpriseAttachmentItem] = []
     @Published public var digitalSignatureRecords: [EnterpriseSignatureRecord] = []
+    internal var cachedVectorBlocks: [Int: (annotCount: Int, blocks: [PDFTextBlock])] = [:]
     @Published public var canvasViewportSize: CGSize = CGSize(width: 900, height: 700)
     @Published public var showCoverPageInTwoUp: Bool = false
     @Published public var thumbnailScale: Double = 1.0
@@ -1294,6 +1295,9 @@ public final class DocumentViewModel: ObservableObject {
         self.currentMatchIndex = 0
         self.activeSearchMatchIndex = 0
         self.cachedOcrBlocks.removeAll()
+        self.cachedVectorBlocks.removeAll()
+        self.embeddedAttachments.removeAll()
+        self.digitalSignatureRecords.removeAll()
         self.formFields.removeAll()
         self.textBlocks.removeAll()
         self.bookmarks.removeAll()
@@ -1402,6 +1406,9 @@ public final class DocumentViewModel: ObservableObject {
         navigationBackStack.removeAll()
         navigationForwardStack.removeAll()
         activeMeasurements.removeAll()
+        embeddedAttachments.removeAll()
+        digitalSignatureRecords.removeAll()
+        cachedVectorBlocks.removeAll()
         customPageLabels.removeAll()
         externalFileChangedOnDisk = false
         externalFileWatcher.stopWatching()
