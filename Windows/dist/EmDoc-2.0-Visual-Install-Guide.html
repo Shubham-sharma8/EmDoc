@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>EmDoc 2.0 for Windows — Visual Installation Steps</title>
+<style>
+  body {
+    margin: 0;
+    font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, sans-serif;
+    background: #090c14;
+    color: #f8fafc;
+    line-height: 1.6;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 42px 24px 72px; }
+  .hero {
+    background: linear-gradient(135deg, #131b2e, #1d1836);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 18px;
+    padding: 32px;
+    margin-bottom: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    flex-wrap: wrap;
+  }
+  .badge {
+    display: inline-block;
+    background: rgba(59,130,246,0.2);
+    color: #60a5fa;
+    border: 1px solid rgba(96,165,250,0.4);
+    padding: 3px 10px;
+    border-radius: 99px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  h1 { margin: 8px 0; font-size: 30px; letter-spacing: -0.02em; }
+  .dl-btn {
+    display: inline-block;
+    background: #2563eb;
+    color: #fff;
+    text-decoration: none;
+    padding: 12px 22px;
+    border-radius: 10px;
+    font-weight: 700;
+    box-shadow: 0 8px 24px rgba(37,99,235,0.4);
+  }
+  .step-card {
+    background: #121725;
+    border: 1px solid rgba(255,255,255,0.09);
+    border-radius: 16px;
+    padding: 26px;
+    margin-bottom: 28px;
+  }
+  .step-num {
+    color: #60a5fa;
+    font-weight: 800;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .step-card h2 { margin: 4px 0 8px; font-size: 21px; }
+  .step-card p { margin: 0 0 16px; color: #94a3b8; font-size: 14.5px; }
+  .step-card img {
+    width: 100%;
+    border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.12);
+    box-shadow: 0 14px 36px rgba(0,0,0,0.45);
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div>
+        <span class="badge">EmDoc Workstation v2.0 • Windows 10 &amp; 11</span>
+        <h1>Visual Installation Guide</h1>
+        <p style="color:#94a3b8;margin:0;">100% Offline • ~17 MB Native Engine • Right-Click Explorer Menus &amp; Default PDF Handler</p>
+      </div>
+      <a class="dl-btn" href="./EmDoc-Setup-2.0.exe">Run EmDoc-Setup-2.0.exe</a>
+    </header>
+
+    <section class="step-card">
+      <div class="step-num">Step 1 of 5</div>
+      <h2>Launch EmDoc-Setup-2.0.exe</h2>
+      <p>Double-click <strong>EmDoc-Setup-2.0.exe</strong> (x64) or <strong>EmDoc-Setup-2.0-arm64.exe</strong> (Windows on ARM) to launch the graphical Setup Wizard. No administrator elevation is required.</p>
+      <img src="./images/step1-welcome-wizard.png" alt="Step 1 Welcome Wizard" />
+    </section>
+
+    <section class="step-card">
+      <div class="step-num">Step 2 of 5</div>
+      <h2>Choose Destination Folder</h2>
+      <p>Accept the 100% offline license on Step 2, then keep the default user-profile path (<code>%LOCALAPPDATA%\Programs\EmDoc</code>) or click <strong>Browse…</strong> to select any folder.</p>
+      <img src="./images/step2-folder-location.png" alt="Step 2 Install Location" />
+    </section>
+
+    <section class="step-card">
+      <div class="step-num">Step 3 of 5</div>
+      <h2>Enable Windows Explorer Right-Click Menus &amp; Shortcuts</h2>
+      <p>Keep <strong>Enable Explorer Right-Click</strong> and <strong>Register as Default .pdf Handler</strong> checked, then click <strong>Install EmDoc 2.0 Now</strong>. Right-clicking any PDF or Image in Explorer will now show <em>Open in EmDoc</em>, <em>Compress PDF</em>, <em>Convert to Markdown</em>, and <em>Convert Image to PDF</em>.</p>
+      <img src="./images/step3-explorer-integration.png" alt="Step 3 Explorer Integration" />
+    </section>
+
+    <section class="step-card">
+      <div class="step-num">Step 4 of 5</div>
+      <h2>Confirm EmDoc as Your Default .pdf App in Windows Settings</h2>
+      <p>In the Windows <strong>Settings › Apps › Default apps</strong> window, type <strong>.pdf</strong> in the search bar, choose <strong>EmDoc PDF Workstation</strong>, and click <strong>Set default</strong>.</p>
+      <img src="./images/step4-windows11-default-pdf.png" alt="Step 4 Default PDF App" />
+    </section>
+
+    <section class="step-card">
+      <div class="step-num">Step 5 of 5</div>
+      <h2>Start Working in EmDoc 2.0!</h2>
+      <p>Open multiple PDFs in tabs, read comfortably with Smart Dark Night or Sepia modes (<code>Ctrl+Alt+D</code>), use Dual-Pane Split View (<code>Ctrl+Alt+S</code>), annotate, sign, fill forms, impose booklets, and encrypt offline.</p>
+      <img src="./images/step5-emdoc2-workstation.png" alt="Step 5 EmDoc 2.0 Workstation" />
+    </section>
+  </div>
+</body>
+</html>

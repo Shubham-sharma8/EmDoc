@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EmDoc 2.0 — Enterprise Offline PDF Workstation</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="/vendor/pdf.min.js"></script>
+  <script src="/vendor/pdf-lib.min.js"></script>
+</head>
+<body>
+  <!-- Top Multi-Document Tab Bar -->
+  <header class="tabbar">
+    <div class="brand-pill" id="btn-home-logo" title="Home Dashboard (Alt+H)">
+      <div class="brand-logo">PDF</div>
+      <strong>EmDoc</strong>
+      <span class="ver-tag">v2.0</span>
+    </div>
+
+    <button class="icon-btn" id="btn-home-tab" title="Home Dashboard">⌂ Home</button>
+    <div class="tabs-scroll" id="tabs-container"></div>
+
+    <button class="icon-btn" id="btn-open-new-tab" title="Open PDF in New Tab (Ctrl+O)">＋ Open</button>
+    <button class="icon-btn" id="btn-sessions" title="Saved Multi-Tab Workspace Sessions">⧉ Sessions</button>
+    <button class="icon-btn" id="btn-theme-toggle" title="Toggle Dark / Light Workspace UI">◐ Theme</button>
+    <button class="icon-btn" id="btn-cmd-palette" title="Command Palette (Ctrl+K)">⌘ Commands <span class="kbd">Ctrl+K</span></button>
+    <button class="icon-btn" id="btn-settings" title="Windows Integration & Preferences">⚙ Settings</button>
+  </header>
+
+  <!-- HOME DASHBOARD -->
+  <main id="home-view" class="home-shell">
+    <aside class="home-sidebar">
+      <div class="nav-item active" data-sec="recent">🕒 Recent Documents</div>
+      <div class="nav-item" data-sec="starred">⭐ Starred Documents</div>
+      <div class="nav-item" id="nav-open-pc">💻 Browse This PC…</div>
+      <div class="nav-item" id="nav-whats-new">✨ What's New in 2.0</div>
+
+      <div class="privacy-box">
+        <strong>🔒 OFFLINE PRIVACY AUDIT</strong>
+        ✓ 100% On-Device Engine<br />
+        ✓ Zero Cloud Uploads<br />
+        ✓ 0 Bytes Telemetry<br />
+        ✓ Native Windows x64/ARM64
+      </div>
+    </aside>
+
+    <section class="home-main">
+      <!-- Hero Dropzone -->
+      <div class="hero-dropzone" id="home-dropzone">
+        <div>
+          <h2 style="font-size:18px;margin-bottom:4px;">Work with a PDF on Windows</h2>
+          <p style="color:var(--muted);font-size:12.5px;">Drag &amp; drop PDFs or images anywhere, create a blank PDF, merge files, or open from Explorer.</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="pill-btn" id="hero-new-blank">＋ New Blank PDF</button>
+          <button class="pill-btn" id="hero-merge">⧉ Merge / Interleave PDFs</button>
+          <button class="pill-btn" id="hero-img2pdf">🖼 Images → PDF</button>
+          <button class="primary-btn" id="hero-open-file">📂 Open PDF File (Ctrl+O)</button>
+        </div>
+      </div>
+
+      <!-- Windows 10/11 Default PDF App & Right-Click Context Menu Banner -->
+      <div class="win-integration-banner" id="win-banner">
+        <div>
+          <strong style="font-size:13.5px;" id="win-banner-title">Windows Explorer &amp; Default PDF Integration</strong>
+          <p style="font-size:11.5px;color:var(--muted);margin-top:2px;" id="win-banner-desc">
+            Set EmDoc 2.0 as your default Windows PDF handler and enable "Open in EmDoc" on right-click in File Explorer.
+          </p>
+        </div>
+        <div style="display:flex;gap:8px;flex-shrink:0;">
+          <button class="pill-btn" id="btn-enable-context-menu">🖱 Enable Right-Click Menu</button>
+          <button class="primary-btn" id="btn-set-default-pdf">✓ Set as Default PDF App</button>
+        </div>
+      </div>
+
+      <!-- Quick Tools Grid -->
+      <div>
+        <h3 style="margin-bottom:10px;font-size:14px;">All-in-One Workstation Tools</h3>
+        <div class="tools-grid" id="home-tools-grid"></div>
+      </div>
+
+      <!-- Recent Files -->
+      <div>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+          <h3 style="font-size:14px;" id="recents-heading">Recent Documents</h3>
+          <input type="text" id="recent-search" placeholder="Filter recent PDFs…" style="background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:5px 10px;width:230px;" />
+        </div>
+        <div class="recents-table" id="recents-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ACTIVE DOCUMENT WORKSTATION -->
+  <main id="workstation-view" class="workstation-shell hidden">
+    <!-- Main Workstation Toolbar -->
+    <div class="ws-toolbar">
+      <button class="icon-btn active" id="btn-toggle-thumbs" title="Toggle Thumbnails Sidebar">◧ Pages</button>
+      <button class="icon-btn" id="btn-toggle-drawer" title="Toggle Tools Drawer">🧰 All Tools</button>
+
+      <button class="pill-btn" id="ws-save" title="Save Document (Ctrl+S)">💾 Save</button>
+      <button class="icon-btn" id="ws-save-as" title="Save As… (Ctrl+Shift+S)">Save As…</button>
+      <button class="icon-btn" id="ws-undo" title="Undo (Ctrl+Z)">↶</button>
+      <button class="icon-btn" id="ws-redo" title="Redo (Ctrl+Y)">↷</button>
+
+      <div class="mode-seg" style="margin:0 auto;">
+        <button data-mode="view" class="active">👁 View</button>
+        <button data-mode="annotate">🖍 Annotate &amp; Sign</button>
+        <button data-mode="edit">✏ Edit &amp; Stamps</button>
+        <button data-mode="forms">☑ Forms</button>
+        <button data-mode="organize">⊞ Organize</button>
+        <button data-mode="measure">📏 Measure</button>
+        <button data-mode="redact">⬛ Redact &amp; Security</button>
+      </div>
+
+      <button class="icon-btn" id="ws-fullscreen-btn" title="Presentation / Full View Mode (Ctrl+L / F11)">⛶ Full View</button>
+      <button class="icon-btn" id="ws-find-btn" title="Find & Replace (Ctrl+F)">🔍 Find</button>
+      <button class="icon-btn" id="ws-print-btn" title="Print PDF (Ctrl+P)">🖨 Print</button>
+      <button class="icon-btn active" id="btn-toggle-inspector" title="Toggle Right Inspector">◨ Inspector</button>
+    </div>
+
+    <!-- Contextual Sub-Toolbar -->
+    <div class="ws-subbar" id="ws-subbar">
+      <button class="icon-btn" id="nav-back" title="Back in History (Alt+Left)">←</button>
+      <button class="icon-btn" id="nav-fwd" title="Forward in History (Alt+Right)">→</button>
+      <button class="icon-btn" id="page-prev" title="Previous Page">‹</button>
+      <span style="display:inline-flex;align-items:center;gap:4px;">
+        <input type="number" id="page-jump-input" min="1" value="1" style="width:52px;text-align:center;background:var(--bg);border:1px solid var(--border);border-radius:5px;padding:3px;" />
+        <span id="page-total-label">/ 1</span>
+      </span>
+      <button class="icon-btn" id="page-next" title="Next Page">›</button>
+      <button class="icon-btn" id="btn-bookmark-page" title="Bookmark Current Page">🔖</button>
+
+      <span style="width:1px;height:18px;background:var(--border);"></span>
+
+      <button class="icon-btn" id="zoom-out" title="Zoom Out (Ctrl+-)">−</button>
+      <select id="zoom-select" style="background:var(--bg);border:1px solid var(--border);border-radius:5px;padding:4px 6px;">
+        <option value="fit_width">Fit Width</option>
+        <option value="fit_page">Fit Page</option>
+        <option value="0.5">50%</option>
+        <option value="0.75">75%</option>
+        <option value="1" selected>100%</option>
+        <option value="1.25">125%</option>
+        <option value="1.5">150%</option>
+        <option value="2">200%</option>
+        <option value="3">300%</option>
+      </select>
+      <button class="icon-btn" id="zoom-in" title="Zoom In (Ctrl+=)">＋</button>
+
+      <span style="width:1px;height:18px;background:var(--border);"></span>
+
+      <!-- Page Reading Appearance Filter -->
+      <select id="reading-filter-select" title="Page Reading Appearance (Ctrl+Alt+D)" style="background:var(--bg);border:1px solid var(--border);border-radius:5px;padding:4px 6px;">
+        <option value="original">☀ Original Paper</option>
+        <option value="dark_night">🌙 Smart Dark (Night)</option>
+        <option value="warm_sepia">📖 Warm Sepia Book</option>
+        <option value="e_ink">◑ E-Ink Grayscale</option>
+        <option value="eye_comfort">🕯 Eye Comfort</option>
+      </select>
+
+      <button class="icon-btn" id="btn-split-view" title="Toggle Dual-Pane Split View (Ctrl+Alt+S)">◫ Split View</button>
+      <button class="icon-btn" id="btn-read-aloud" title="Read Out Loud (Offline TTS)">🔊 Read Aloud</button>
+      <button class="icon-btn" id="btn-copy-md" title="Copy Current Page as Clean Markdown (Ctrl+Shift+M)">📋 Copy .md</button>
+
+      <!-- Mode-Specific Contextual Controls -->
+      <div id="contextual-tool-controls" style="display:flex;align-items:center;gap:6px;margin-left:auto;"></div>
+    </div>
+
+    <!-- Search & Replace Banner -->
+    <div class="ws-banner hidden" id="search-banner">
+      <span>🔍</span>
+      <input type="text" id="find-input" placeholder="Find in PDF…" style="background:var(--bg);border:1px solid var(--border);border-radius:5px;padding:4px 8px;width:210px;" />
+      <button class="icon-btn" id="find-case" title="Match Case">Aa</button>
+      <button class="icon-btn" id="find-word" title="Whole Word">[w]</button>
+      <button class="icon-btn" id="find-regex" title="Regular Expression">.*</button>
+      <button class="icon-btn active" id="find-accent" title="Accent Insensitive (René = rene)">é=e</button>
+      <button class="icon-btn" id="find-prev">▲</button>
+      <button class="icon-btn" id="find-next">▼</button>
+      <span id="find-count-label" style="font-size:11.5px;color:var(--muted);">0 matches</span>
+      <button class="pill-btn" id="find-highlight-all">🖍 Highlight All</button>
+      <button class="icon-btn" id="find-close">✕</button>
+    </div>
+
+    <!-- External File Updated Banner -->
+    <div class="ws-banner hidden" id="external-change-banner" style="background:rgba(59,130,246,0.14);">
+      <span>🔄 This PDF was updated externally on disk.</span>
+      <button class="primary-btn" id="btn-reload-keep-pos" style="padding:4px 10px;font-size:11.5px;">Reload (Keep Page &amp; Zoom)</button>
+      <button class="icon-btn" id="btn-ignore-ext">Ignore</button>
+    </div>
+
+    <!-- Main Body -->
+    <div class="ws-body">
+      <aside class="thumb-sidebar" id="thumb-sidebar"></aside>
+      <aside class="tool-drawer hidden" id="tool-drawer"></aside>
+
+      <!-- Single or Split Canvas Area -->
+      <div class="canvas-split-wrap" id="canvas-area">
+        <div class="canvas-viewport" id="primary-viewport"></div>
+        <div class="canvas-viewport hidden" id="secondary-viewport" style="border-left:2px solid var(--border);"></div>
+      </div>
+
+      <!-- Page Organizer Grid (when mode == organize) -->
+      <div class="organize-grid hidden" id="organize-view"></div>
+
+      <aside class="inspector-panel" id="inspector-panel"></aside>
+    </div>
+
+    <!-- Bottom Status Bar -->
+    <footer class="statusbar">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span style="color:var(--success);">🔒 Offline Protected</span>
+        <span id="status-message">Ready</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;">
+        <span id="status-stats" style="cursor:pointer;" title="Click for Word Count & Document Statistics">📊 Stats</span>
+        <span id="status-page-dims">8.5 × 11.0 in</span>
+        <span id="status-zoom">100%</span>
+      </div>
+    </footer>
+  </main>
+
+  <!-- Presentation Exit Pill & Toast Notification -->
+  <button id="exit-fs-btn" class="exit-fs-pill hidden">✕ Exit Full View (Esc)</button>
+  <div id="toast-pill" class="toast-pill hidden"></div>
+
+  <!-- Reusable Modal Host -->
+  <div id="modal-root" class="modal-backdrop hidden">
+    <div class="modal-card" id="modal-card">
+      <div class="modal-header">
+        <span id="modal-title">Modal</span>
+        <button class="icon-btn" id="modal-close-x">✕</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+      <div class="modal-footer" id="modal-footer"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

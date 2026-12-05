@@ -1,0 +1,9 @@
+.DS_Store
+*.xcuserdata
+xcuserdata/
+DerivedData/
+Mac/build/
+Mac/scratch_cache/
+Mac/.cache/
+Windows/cmd/installer/payload/*.gz
+Windows/dist/*.exe

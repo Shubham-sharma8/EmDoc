@@ -1,0 +1,76 @@
+====================================================================================================
+               OFFLINE PDF WORKSTATION — ICON ASSET SPECIFICATION & MAPPING TABLE
+====================================================================================================
+
+WHERE TO PLACE DOWNLOADED ICONS:
+  Target Directory (Xcode Project):  pdf/pdf/Resources/Icons/
+  Target Directory (Core Project):   offline-pdf/resources/icons/
+
+SUPPORTED FORMATS:
+  - SVG (.svg) - Vector scale (Recommended)
+  - PNG (.png) - 24x24 pt @2x (48x48 px) or @3x (72x72 px) with transparent background
+  - PDF (.pdf) - Vector asset
+
+RECOMMENDED OPEN-SOURCE ICON PACKS:
+  1. Lucide Icons:          https://lucide.dev (MIT Licensed, clean 24px stroke)
+  2. Feather Icons:         https://feathericons.com (MIT Licensed, minimalist line art)
+  3. Google Material Symbols: https://fonts.google.com/icons (Apache 2.0, comprehensive)
+  4. Heroicons:             https://heroicons.com (MIT Licensed, modern UI icons)
+
+HOW IT WORKS IN THE APP:
+  The app uses `IconProvider.swift`. If you place a file matching the "TARGET FILENAME" below into 
+  the `pdf/pdf/Resources/Icons/` folder, the app will automatically load and render your custom icon.
+  If the file does not exist, the app gracefully falls back to the native Apple SF Symbol!
+
+----------------------------------------------------------------------------------------------------
+                                       ICON MAPPING TABLE
+----------------------------------------------------------------------------------------------------
+
+| #  | TOOL / ACTION NAME            | TARGET FILENAME             | DEFAULT SF SYMBOL                   | RECOMMENDED LUCIDE / MATERIAL SEARCH |
+|----|-------------------------------|-----------------------------|-------------------------------------|--------------------------------------|
+| 01 | Application / Brand Logo      | app_logo.svg                | doc.fill                            | file-text, pdf-file                  |
+| 02 | Home Button                   | nav_home.svg                | house.fill                          | home                                 |
+| 03 | Open File / Browse            | nav_open_file.svg           | folder.badge.plus                   | folder-open, upload                  |
+| 04 | Recent Documents              | nav_recent.svg              | clock.arrow.circlepath              | history, clock                       |
+| 05 | Starred / Favorites           | nav_starred.svg             | star.fill                           | star                                 |
+| 06 | Your Documents                | nav_documents.svg           | folder.fill                         | folder                               |
+| 07 | Your Computer / Local Storage | nav_computer.svg            | laptopcomputer                      | monitor, hard-drive                  |
+| 08 | Edit a PDF                    | tool_edit_pdf.svg           | pencil.and.scribble                 | edit-3, file-edit                    |
+| 09 | Export a PDF                  | tool_export_pdf.svg         | arrow.up.doc.fill                   | file-output, share-2                 |
+| 10 | Create a PDF                  | tool_create_pdf.svg         | doc.badge.plus                      | file-plus                            |
+| 11 | Combine Files                 | tool_combine_files.svg      | doc.on.doc.fill                     | layers, copy                         |
+| 12 | Organize Pages                | tool_organize_pages.svg     | rectangle.split.3x3                 | grid, layout-grid                    |
+| 13 | Request E-Signatures          | tool_request_esign.svg      | paperplane.fill                     | send, mail                           |
+| 14 | Fill & Sign                   | tool_fill_sign.svg          | signature                           | edit-2, pen-tool                     |
+| 15 | Add Comments / Notes          | tool_add_comments.svg       | text.bubble.fill                    | message-square, message-circle       |
+| 16 | Scan & OCR                    | tool_scan_ocr.svg           | viewfinder                          | scan, search                         |
+| 17 | Protect a PDF / Security      | tool_protect_pdf.svg        | lock.shield.fill                    | shield-check, lock                   |
+| 18 | Redact a PDF                  | tool_redact_pdf.svg         | pencil.slash                        | eye-off, eraser                      |
+| 19 | Compress a PDF                | tool_compress_pdf.svg       | arrow.down.right.and.arrow.up.left  | minimize-2, archive                  |
+| 20 | Prepare a Form                | tool_prepare_form.svg       | doc.text.fill.viewfinder            | form-input, check-square             |
+| 21 | Add a Stamp                   | tool_add_stamp.svg          | seal.fill                           | stamp, award                         |
+| 22 | Certificate / Certify         | tool_certificate.svg        | checkmark.seal.fill                 | shield-alert, verified               |
+| 23 | Convert to Word (DOCX)        | convert_word.svg            | doc.richtext                        | file-text                            |
+| 24 | Convert to PowerPoint (PPTX)  | convert_powerpoint.svg      | rectangle.on.rectangle             | presentation                         |
+| 25 | Convert to Excel (XLSX)       | convert_excel.svg           | tablecells                          | table, sheet                         |
+| 26 | Convert to Image (JPEG/PNG)   | convert_image.svg           | photo                               | image                                |
+| 27 | Rotate Page CCW               | page_rotate_ccw.svg         | arrow.counterclockwise              | rotate-ccw                           |
+| 28 | Rotate Page CW                | page_rotate_cw.svg          | arrow.clockwise                     | rotate-cw                            |
+| 29 | Duplicate Page                | page_duplicate.svg          | plus.square.on.square               | copy, file-plus                      |
+| 30 | Delete Page                   | page_delete.svg             | trash                               | trash-2                              |
+| 31 | Floating Pointer Tool         | float_pointer.svg           | arrow.up.left                       | mouse-pointer                        |
+| 32 | Floating Comment Tool         | float_comment.svg           | bubble.left                         | message-circle                       |
+| 33 | Floating Highlighter Tool     | float_highlighter.svg       | highlighter                         | edit-3                               |
+| 34 | Floating Freehand Tool        | float_freehand.svg          | scribble                            | pen                                  |
+| 35 | Floating Text Box Tool        | float_text.svg              | character.cursor.ibeam              | type                                 |
+| 36 | Floating Signature Stamp Tool | float_stamp.svg             | seal                                | award                                |
+| 37 | Sign: Text Mark [A]           | sign_text_mark.svg          | character                           | type                                 |
+| 38 | Sign: Crossmark [X]           | sign_cross_mark.svg         | xmark                               | x                                    |
+| 39 | Sign: Checkmark [V]           | sign_check_mark.svg         | checkmark                           | check                                |
+| 40 | Sign: Bullet Dot [•]          | sign_bullet_mark.svg        | circle.fill                         | circle                               |
+| 41 | Sign: Checkbox [ ]            | sign_box_mark.svg           | square                              | square                               |
+| 42 | Sign: Line Dash [-]           | sign_line_mark.svg          | minus                               | minus                                |
+
+====================================================================================================
+                             END OF ICON SPECIFICATION TABLE
+====================================================================================================
