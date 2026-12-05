@@ -504,6 +504,11 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, err)
 			return
 		}
+		if reEncPW := strings.TrimSpace(r.Header.Get("X-EmDoc-ReEncrypt-Password")); reEncPW != "" {
+			if encBytes, errEnc := pdfengine.EncryptBytesAES256(body, reEncPW); errEnc == nil && len(encBytes) > 0 {
+				body = encBytes
+			}
+		}
 		if dest == "" || askAs {
 			chosen, errDlg := winintegration.SaveFileDialog("Save PDF Document", defaultName, "pdf", []string{"PDF Document (*.pdf)", "*.pdf"})
 			if errDlg != nil {
@@ -835,6 +840,25 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": outPath})
+
+	case "/pdf/decrypt-bytes":
+		pw := r.Header.Get("X-EmDoc-Password")
+		if pw == "" {
+			pw = r.URL.Query().Get("password")
+		}
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		dec, err := pdfengine.DecryptBytes(raw, pw)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(dec)
 
 	case "/pdf/decrypt":
 		var req struct {

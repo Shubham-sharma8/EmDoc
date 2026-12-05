@@ -1068,24 +1068,25 @@
             c();
             await B.mutatePdfStructure(tab, async (doc) => {
               const form = doc.getForm();
+              const uniqueName = B.ensureUniqueFormFieldName ? B.ensureUniqueFormFieldName(form, fname) : fname;
               const p = doc.getPage(tab.currentPage);
               const { height } = p.getSize();
               const yPos = Math.max(80, height - 150 - (form.getFields().length % 7) * 36);
               if (fieldType === "checkbox") {
-                form.createCheckBox(fname).addToPage(p, { x: 72, y: yPos, width: 18, height: 18 });
+                form.createCheckBox(uniqueName).addToPage(p, { x: 72, y: yPos, width: 18, height: 18 });
               } else if (fieldType === "dropdown") {
-                const dd = form.createDropdown(fname);
+                const dd = form.createDropdown(uniqueName);
                 const opts = optsRaw.split(",").map((s) => s.trim()).filter(Boolean);
                 dd.addOptions(opts);
                 if (opts[0]) dd.select(opts[0]);
                 dd.addToPage(p, { x: 72, y: yPos, width: 200, height: 24 });
               } else if (fieldType === "radio") {
-                const rg = form.createRadioGroup(fname);
+                const rg = form.createRadioGroup(uniqueName);
                 optsRaw.split(",").map((s) => s.trim()).filter(Boolean).forEach((opt, i) => {
                   rg.addOptionToPage(opt, p, { x: 72 + i * 90, y: yPos, width: 16, height: 16 });
                 });
               } else {
-                const tf = form.createTextField(fname);
+                const tf = form.createTextField(uniqueName);
                 tf.setText(fieldType === "date" ? new Date().toISOString().slice(0, 10) : fieldType === "signature" ? "Sign Here" : "");
                 tf.addToPage(p, { x: 72, y: yPos, width: 210, height: fieldType === "signature" ? 34 : 24 });
               }
@@ -1893,7 +1894,9 @@
 
     let page = doc.addPage([612, 792]);
     let y = 740;
-    page.drawText((title || "Web Capture").slice(0, 68), { x: 50, y, size: 16, font: bold, color: PDFLib.rgb(0.08, 0.16, 0.36) });
+    await B.drawUnicodeSafePdfText(doc, page, (title || "Web Capture").slice(0, 68), {
+      x: 50, y, size: 16, font: bold, color: PDFLib.rgb(0.08, 0.16, 0.36), hexColor: "#14295c", bold: true,
+    });
     y -= 26;
 
     for (const ln of cleanLines) {
@@ -1902,7 +1905,9 @@
         y = 744;
       }
       if (ln) {
-        page.drawText(ln.replace(/[^\x20-\x7E\xA0-\xFF]/g, " "), { x: 50, y, size: 10.5, font, color: PDFLib.rgb(0.1, 0.12, 0.16) });
+        await B.drawUnicodeSafePdfText(doc, page, ln, {
+          x: 50, y, size: 10.5, font, color: PDFLib.rgb(0.1, 0.12, 0.16), hexColor: "#191e29",
+        });
       }
       y -= 15;
     }

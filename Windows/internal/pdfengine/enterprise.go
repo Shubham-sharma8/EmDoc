@@ -96,6 +96,28 @@ func ChangePDFPassword(inFile, outFile, oldPW, newUserPW, newOwnerPW string, all
 	return EncryptPDFAdvanced(tmpPath, outFile, newUserPW, newOwnerPW, 256, allowPrint, allowCopy, false)
 }
 
+func DecryptBytes(inBytes []byte, password string) ([]byte, error) {
+	conf := defaultConf()
+	conf.UserPW = password
+	conf.OwnerPW = password
+	var out bytes.Buffer
+	if err := api.Decrypt(context.Background(), bytes.NewReader(inBytes), &out, conf); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+func EncryptBytesAES256(inBytes []byte, password string) ([]byte, error) {
+	conf := model.NewAESConfiguration(password, password, 256)
+	conf.ValidationMode = model.ValidationRelaxed
+	conf.Permissions = model.PermissionsAll
+	var out bytes.Buffer
+	if err := api.Encrypt(context.Background(), bytes.NewReader(inBytes), &out, conf); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
 // ============================================================================
 // 2. Embedded File Attachments & PDF Portfolio Engine (/EmbeddedFiles)
 // ============================================================================
@@ -367,8 +389,15 @@ func VerifyPDFSignatures(inFile, password string) ([]DigitalSignatureRecord, err
 // ============================================================================
 
 func xmlEscape(s string) string {
+	var clean strings.Builder
+	clean.Grow(len(s))
+	for _, r := range strings.ToValidUTF8(s, "") {
+		if r == '\t' || r == '\n' || r == '\r' || (r >= 0x20 && r <= 0xD7FF) || (r >= 0xE000 && r <= 0xFFFD) || (r >= 0x10000 && r <= 0x10FFFF) {
+			clean.WriteRune(r)
+		}
+	}
 	var b bytes.Buffer
-	_ = xml.EscapeText(&b, []byte(s))
+	_ = xml.EscapeText(&b, []byte(clean.String()))
 	return b.String()
 }
 

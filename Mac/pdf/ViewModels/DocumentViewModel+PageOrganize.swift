@@ -571,16 +571,31 @@ extension DocumentViewModel {
         self.currentPageIndex = max(0, min(self.currentPageIndex, max(0, pdfDoc.pageCount - 1)))
         self.selectedPageIndices = [self.currentPageIndex]
 
-        // Sync with C++ handle (synchronously for small docs, asynchronously in background for larger docs)
-        if pdfDoc.pageCount <= 12 {
-            if let data = pdfDoc.dataRepresentation(),
-               let newHandle = try? PDFDocumentHandle.open(data: data) {
+        // Cancel any in-flight render/thumbnail/sync tasks BEFORE mutating caches or starting background serialization
+        for task in self.renderTasks.values { task.cancel() }
+        self.renderTasks.removeAll()
+        for task in self.thumbnailRenderTasks.values { task.cancel() }
+        self.thumbnailRenderTasks.removeAll()
+        self.handleSyncTask?.cancel()
+        self.handleSyncTask = nil
+        self.cachedVectorBlocks.removeAll()
+
+        // Sync with C++ handle (debounced & serialized under pdfKitLock so rapid page mutations/undos never race!)
+        if pdfDoc.pageCount <= 8 {
+            Self.pdfKitLock.lock()
+            let data = pdfDoc.dataRepresentation()
+            Self.pdfKitLock.unlock()
+            if let data = data, let newHandle = try? PDFDocumentHandle.open(data: data) {
                 self.documentHandle = newHandle
             }
         } else {
-            Task.detached(priority: .utility) { [weak self, pdfDoc] in
-                guard let data = pdfDoc.dataRepresentation(),
-                      let newHandle = try? PDFDocumentHandle.open(data: data) else { return }
+            self.handleSyncTask = Task.detached(priority: .utility) { [weak self, pdfDoc] in
+                try? await Task.sleep(nanoseconds: 75_000_000)
+                guard !Task.isCancelled else { return }
+                let data = Self.pdfKitLock.withLock { pdfDoc.dataRepresentation() }
+                guard !Task.isCancelled,
+                      let validData = data,
+                      let newHandle = try? PDFDocumentHandle.open(data: validData) else { return }
                 await MainActor.run { [weak self] in
                     self?.documentHandle = newHandle
                 }

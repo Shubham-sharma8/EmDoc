@@ -20,7 +20,9 @@ extension DocumentViewModel {
         cachedVectorBlocks.removeAll()
         isPerformingUndoRedo = true
         defer { isPerformingUndoRedo = false }
+        Self.pdfKitLock.lock()
         lastChange.undoAction()
+        Self.pdfKitLock.unlock()
         undoneHistory.append(lastChange)
         if undoneHistory.count > 100 {
             undoneHistory.removeFirst(undoneHistory.count - 100)
@@ -37,7 +39,9 @@ extension DocumentViewModel {
         cachedVectorBlocks.removeAll()
         isPerformingUndoRedo = true
         defer { isPerformingUndoRedo = false }
+        Self.pdfKitLock.lock()
         nextChange.redoAction()
+        Self.pdfKitLock.unlock()
         changeHistory.append(nextChange)
         if changeHistory.count > 100 {
             changeHistory.removeFirst(changeHistory.count - 100)

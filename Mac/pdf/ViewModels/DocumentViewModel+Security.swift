@@ -35,6 +35,26 @@ public struct StrongPasswordGenerator {
 extension DocumentViewModel {
     // MARK: - CoreGraphics / Quartz High-Fidelity PDF Encryption Engine
 
+    /// Normalizes Unicode passwords deterministically to CoreGraphics-compatible ASCII (SASLprep / NFKD + UTF-8 hex fallback)
+    public nonisolated static func normalizeAsciiPdfPassword(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed.canBeConverted(to: .ascii) {
+            return trimmed
+        }
+        let folded = trimmed.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+        if folded.canBeConverted(to: .ascii) && !folded.isEmpty {
+            return folded
+        }
+        return Data(trimmed.utf8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    public nonisolated static func unlockPdfKitDocument(_ doc: PDFDocument, password: String) -> Bool {
+        if doc.unlock(withPassword: password) { return true }
+        let norm = normalizeAsciiPdfPassword(password)
+        if norm != password && doc.unlock(withPassword: norm) { return true }
+        return false
+    }
+
     public nonisolated static func writeEncryptedPDFWithQuartz(
         sourceData: Data,
         destinationUrl: URL,
@@ -50,8 +70,8 @@ extension DocumentViewModel {
         }
 
         var secInfo: [CFString: Any] = [:]
-        let uPwd = userPassword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let oPwd = ownerPassword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let uPwd = normalizeAsciiPdfPassword(userPassword ?? "")
+        let oPwd = normalizeAsciiPdfPassword(ownerPassword ?? "")
 
         if !uPwd.isEmpty {
             secInfo[kCGPDFContextUserPassword] = uPwd as CFString
@@ -138,8 +158,8 @@ extension DocumentViewModel {
             return
         }
 
-        let uPwd = userPassword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let oPwd = ownerPassword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let uPwd = Self.normalizeAsciiPdfPassword(userPassword ?? "")
+        let oPwd = Self.normalizeAsciiPdfPassword(ownerPassword ?? "")
 
         guard !uPwd.isEmpty || !oPwd.isEmpty else {
             errorMessage = "Please provide a password to encrypt the document."
@@ -151,7 +171,8 @@ extension DocumentViewModel {
 
         var writeSucceeded = false
 
-        // Attempt 1: Direct write with PDFDocumentWriteOption
+        // Attempt 1: Direct write with PDFDocumentWriteOption (only if passwords are ASCII; Unicode UTF-8 uses AES-256 Quartz R6 directly)
+        let isPureAscii = uPwd.canBeConverted(to: .ascii) && oPwd.canBeConverted(to: .ascii)
         var options: [PDFDocumentWriteOption: Any] = [:]
         if !uPwd.isEmpty {
             options[.userPasswordOption] = uPwd
@@ -162,7 +183,7 @@ extension DocumentViewModel {
             options[.ownerPasswordOption] = uPwd
         }
 
-        if pdfDoc.write(to: tempUrl, withOptions: options) {
+        if isPureAscii && pdfDoc.write(to: tempUrl, withOptions: options) {
             if let check = PDFDocument(url: tempUrl), check.isLocked {
                 writeSucceeded = true
             }

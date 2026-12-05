@@ -372,9 +372,95 @@
     }
   }
 
+  async function decryptPdfBytesViaEngine(uint8Bytes, password) {
+    const resp = await fetch(`/api/pdf/decrypt-bytes?token=${encodeURIComponent(TOKEN)}`, {
+      method: "POST",
+      headers: { "X-EmDoc-Token": TOKEN, "X-EmDoc-Password": password || "" },
+      body: uint8Bytes,
+    });
+    if (!resp.ok) throw new Error("Failed to decrypt PDF stream");
+    return new Uint8Array(await resp.arrayBuffer());
+  }
+
+  function ensureUniqueFormFieldName(form, requested) {
+    const base = String(requested || "Field").trim() || "Field";
+    const existing = new Set((form.getFields() || []).map((f) => f.getName()));
+    if (!existing.has(base)) return base;
+    let suffix = 2;
+    while (existing.has(`${base}_${suffix}`)) suffix++;
+    return `${base}_${suffix}`;
+  }
+
+  // Universal Unicode-safe PDF text renderer: uses native PDF vector glyphs for WinAnsi, and seamless 3x Retina PNG shaping for CJK, Hindi/Rupee (₹), Arabic, Emoji & Symbols!
+  async function drawUnicodeSafePdfText(pdfDoc, page, rawText, opts) {
+    const cleaned = String(rawText || "").replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
+    if (!cleaned) return;
+    const lines = cleaned.split(/\r?\n/);
+    const fSize = opts.size || 12;
+    const lineHeight = fSize * 1.25;
+
+    for (let idx = 0; idx < lines.length; idx++) {
+      const ln = lines[idx];
+      if (!ln) continue;
+      const ly = opts.y - idx * lineHeight;
+      let winAnsiOk = false;
+      if (opts.font) {
+        try {
+          opts.font.encodeText(ln);
+          winAnsiOk = true;
+        } catch (_) {
+          winAnsiOk = false;
+        }
+      }
+      if (winAnsiOk) {
+        page.drawText(ln, {
+          x: opts.x,
+          y: ly,
+          size: fSize,
+          font: opts.font,
+          color: opts.color,
+          opacity: opts.opacity !== undefined ? opts.opacity : 1.0,
+        });
+      } else if (opts.opacity !== undefined && opts.opacity <= 0.05) {
+        // Invisible OCR layer with non-WinAnsi glyphs: strip non-WinAnsi safely for searchable ASCII layer while full Unicode stays in pageTexts
+        const asciiFallback = ln.normalize("NFKD").replace(/[^\x20-\x7E\xA0-\xFF]/g, " ");
+        if (asciiFallback.trim()) {
+          page.drawText(asciiFallback, { x: opts.x, y: ly, size: fSize, font: opts.font, color: opts.color, opacity: opts.opacity });
+        }
+      } else {
+        // 3x Retina (216 DPI) OS Unicode / Emoji / CJK / Rupee shaping canvas
+        const scale = 3;
+        const mCanvas = document.createElement("canvas");
+        const mCtx = mCanvas.getContext("2d");
+        const cssFont = `${opts.italic ? "italic " : ""}${opts.bold ? "bold " : ""}${Math.round(fSize * scale)}px "Segoe UI", system-ui, sans-serif`;
+        mCtx.font = cssFont;
+        const measuredW = Math.max(12, Math.ceil(mCtx.measureText(ln).width + 12 * scale));
+        const measuredH = Math.max(12, Math.ceil(fSize * 1.45 * scale));
+        mCanvas.width = measuredW;
+        mCanvas.height = measuredH;
+        const ctx = mCanvas.getContext("2d");
+        ctx.font = cssFont;
+        ctx.fillStyle = opts.hexColor || "#0f172a";
+        ctx.textBaseline = "alphabetic";
+        ctx.fillText(ln, 2 * scale, Math.round(fSize * 1.1 * scale));
+        const pngBytes = await fetch(mCanvas.toDataURL("image/png")).then((r) => r.arrayBuffer());
+        const embPng = await pdfDoc.embedPng(pngBytes);
+        page.drawImage(embPng, {
+          x: opts.x,
+          y: ly - fSize * 0.22,
+          width: measuredW / scale,
+          height: measuredH / scale,
+          opacity: opts.opacity !== undefined ? opts.opacity : 1.0,
+        });
+      }
+    }
+  }
+
   async function loadTabFromBytes(filePath, title, uint8Bytes, modTimeUnix) {
     let pdfJsDoc = null;
     let usedPassword = "";
+    let workingBytes = uint8Bytes;
+    let wasEncrypted = false;
     try {
       pdfJsDoc = await openPdfJsDoc(uint8Bytes, "");
     } catch (err) {
@@ -385,6 +471,11 @@
         try {
           pdfJsDoc = await openPdfJsDoc(uint8Bytes, pw);
           usedPassword = pw;
+          wasEncrypted = true;
+          try {
+            workingBytes = await decryptPdfBytesViaEngine(uint8Bytes, pw);
+            pdfJsDoc = await openPdfJsDoc(workingBytes, "");
+          } catch (_) {}
         } catch (_) {
           errHint = "Incorrect password. Please try again.";
         }
@@ -410,7 +501,9 @@
       id: uid(),
       path: filePath,
       title: title,
-      bytes: uint8Bytes,
+      bytes: workingBytes,
+      wasEncrypted: wasEncrypted,
+      _decryptedInMem: true,
       pdfJsDoc: pdfJsDoc,
       pageCount: pdfJsDoc.numPages,
       currentPage: initPage,
@@ -600,7 +693,21 @@
 
   // Bake all annotations, in-place text edits, shapes, comments, stamps, signatures, OCR layers & redactions into standard PDF bytes via PDF-Lib
   async function compileEditedPdfBytes(tab) {
-    const pdfDoc = await PDFLib.PDFDocument.load(tab.bytes, { ignoreEncryption: true });
+    let pdfDoc;
+    try {
+      if (tab.password && !tab._decryptedInMem) {
+        tab.bytes = await decryptPdfBytesViaEngine(tab.bytes, tab.password);
+        tab._decryptedInMem = true;
+        tab.wasEncrypted = true;
+      }
+      pdfDoc = await PDFLib.PDFDocument.load(tab.bytes, { ignoreEncryption: true });
+      // Force page tree validation (catches encrypted object streams immediately)
+      pdfDoc.getPages();
+    } catch (_) {
+      tab.bytes = await decryptPdfBytesViaEngine(tab.bytes, tab.password || "");
+      tab._decryptedInMem = true;
+      pdfDoc = await PDFLib.PDFDocument.load(tab.bytes, { ignoreEncryption: true });
+    }
     const helv = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
     const helvBold = await pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaBold);
     const helvItalic = await pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaOblique);
@@ -626,7 +733,8 @@
     }
 
     for (const ann of tab.annotations) {
-      const page = pages[ann.pageIndex];
+      const safeIdx = Math.max(0, Math.min(pages.length - 1, ann.pageIndex || 0));
+      const page = pages[safeIdx];
       if (!page) continue;
       const { width: pw, height: ph } = page.getSize();
       const x = (ann.x || 0) * pw;
@@ -652,22 +760,24 @@
       } else if (ann.kind === "redact") {
         page.drawRectangle({ x, y, width: w, height: h, color: PDFLib.rgb(0, 0, 0), opacity: 1.0 });
         if (ann.codeText) {
-          page.drawText(String(ann.codeText).slice(0, 26), { x: x + 3, y: y + Math.max(2, h * 0.25), size: Math.min(9, Math.max(6, h * 0.5)), font: courierBold, color: PDFLib.rgb(1, 1, 1) });
+          await drawUnicodeSafePdfText(pdfDoc, page, String(ann.codeText).slice(0, 26), {
+            x: x + 3, y: y + Math.max(2, h * 0.25), size: Math.min(9, Math.max(6, h * 0.5)),
+            font: courierBold, color: PDFLib.rgb(1, 1, 1), hexColor: "#ffffff", bold: true,
+          });
         }
       } else if (ann.kind === "text_replace") {
-        // Whiteout original text bounding box, then render edited vector text in place
         page.drawRectangle({ x: x - 1.5, y: y - 1.5, width: w + 3, height: h + 3, color: hexToRgb(ann.bgMask || "#ffffff"), opacity: 1.0 });
         const fSize = ann.fontSize || Math.max(9, Math.round(h * 0.78));
-        page.drawText(ann.text || "", {
-          x,
-          y: y + Math.max(1, (h - fSize) * 0.25),
-          size: fSize,
+        await drawUnicodeSafePdfText(pdfDoc, page, ann.text || "", {
+          x, y: y + Math.max(1, (h - fSize) * 0.25), size: fSize,
           font: pickFont(ann.fontFamily, ann.fontBold, ann.fontItalic),
-          color: hexToRgb(ann.color || "#0f172a"),
+          color: hexToRgb(ann.color || "#0f172a"), hexColor: ann.color || "#0f172a",
+          bold: ann.fontBold, italic: ann.fontItalic,
         });
       } else if (ann.kind === "ocr_text") {
-        // Invisible searchable Unicode text layer from Offline Neural OCR
-        page.drawText(ann.text || "", { x, y: Math.max(10, y), size: 9, font: helv, color: PDFLib.rgb(0, 0, 0), opacity: 0.01 });
+        await drawUnicodeSafePdfText(pdfDoc, page, ann.text || "", {
+          x, y: Math.max(10, y), size: 9, font: helv, color: PDFLib.rgb(0, 0, 0), opacity: 0.01,
+        });
       } else if (ann.kind === "rect" || ann.kind === "cloud") {
         page.drawRectangle({ x, y, width: w, height: h, borderColor: rgb, borderWidth: ann.strokeWidth || 2, opacity: op });
       } else if (ann.kind === "oval") {
@@ -686,25 +796,28 @@
         }
       } else if (ann.kind === "text" || ann.kind === "signature") {
         const fSize = ann.kind === "signature" ? 20 : (ann.fontSize || 13);
-        page.drawText(ann.text || "", {
-          x: x + 2,
-          y: ph - ann.y * ph - fSize,
-          size: fSize,
+        await drawUnicodeSafePdfText(pdfDoc, page, ann.text || "", {
+          x: x + 2, y: ph - (ann.y || 0) * ph - fSize, size: fSize,
           font: ann.kind === "signature" ? timesBold : pickFont(ann.fontFamily, ann.fontBold, ann.fontItalic),
-          color: hexToRgb(ann.color || "#111827"),
+          color: hexToRgb(ann.color || "#111827"), hexColor: ann.color || "#111827",
+          bold: ann.kind === "signature" || ann.fontBold, italic: ann.kind === "signature" || ann.fontItalic,
         });
       } else if (ann.kind === "note" || ann.kind === "callout") {
-        const boxY = ph - ann.y * ph - 26;
+        const boxY = ph - (ann.y || 0) * ph - 26;
         if (ann.kind === "callout") {
           page.drawLine({ start: { x: x - 24, y: boxY - 12 }, end: { x, y: boxY + 12 }, thickness: 1.6, color: PDFLib.rgb(0.85, 0.25, 0.15) });
         }
         page.drawRectangle({ x, y: boxY, width: 185, height: 26, color: PDFLib.rgb(1, 0.96, 0.72), borderColor: PDFLib.rgb(0.9, 0.7, 0.1), borderWidth: 1 });
-        page.drawText((ann.text || "Comment").slice(0, 42), { x: x + 5, y: boxY + 9, size: 9, font: helv, color: PDFLib.rgb(0.1, 0.1, 0.1) });
+        await drawUnicodeSafePdfText(pdfDoc, page, (ann.text || "Comment").slice(0, 42), {
+          x: x + 5, y: boxY + 9, size: 9, font: helv, color: PDFLib.rgb(0.1, 0.1, 0.1), hexColor: "#1a1a1a",
+        });
       } else if (ann.kind === "stamp") {
         const txt = ann.text || "APPROVED";
         const boxW = Math.max(138, txt.length * 7.8 + 20);
         page.drawRectangle({ x, y, width: boxW, height: 34, borderColor: rgb, borderWidth: 2.2, color: rgb, opacity: 0.08 });
-        page.drawText(txt, { x: x + 10, y: y + 11, size: 11.5, font: helvBold, color: rgb });
+        await drawUnicodeSafePdfText(pdfDoc, page, txt, {
+          x: x + 10, y: y + 11, size: 11.5, font: helvBold, color: rgb, hexColor: ann.color || "#16a34a", bold: true,
+        });
       } else if (ann.kind === "link") {
         page.drawRectangle({ x, y, width: w, height: h, borderColor: PDFLib.rgb(0.15, 0.39, 0.92), borderWidth: 1, opacity: 0.65 });
       } else if (ann.kind === "pen" && ann.points && ann.points.length > 1) {
@@ -743,8 +856,13 @@
         defaultName: t.title || "Document.pdf",
         token: TOKEN,
       });
+      const saveHeaders = {};
+      if (t.wasEncrypted && t.password && !saveAs) {
+        saveHeaders["X-EmDoc-ReEncrypt-Password"] = t.password;
+      }
       const res = await fetch("/api/file/save-bytes?" + q.toString(), {
         method: "POST",
+        headers: saveHeaders,
         body: outBytes,
       }).then((r) => r.json());
 
@@ -803,6 +921,8 @@
     if (tab.path) {
       App.recentlyClosedPaths = [tab.path, ...App.recentlyClosedPaths.filter((p) => p !== tab.path)].slice(0, 15);
     }
+    tab.thumbCache?.clear();
+    try { tab.pdfJsDoc?.destroy(); } catch (_) {}
     App.tabs.splice(idx, 1);
     if (App.activeTabId === id) {
       if (App.tabs.length) App.activeTabId = App.tabs[Math.max(0, idx - 1)].id;
@@ -950,9 +1070,13 @@
     if (res && res.ok) showToast("Exported verified burned-in redacted PDF → " + res.name);
   }
 
+  let _canvasRenderEpoch = 0;
+
   // Virtualized Lazy PDF Page Rendering + Zero-Flicker Mode Switching + Offscreen Memory Eviction
   async function renderDocumentCanvas(tab) {
+    const myEpoch = ++_canvasRenderEpoch;
     const vp = document.getElementById("primary-viewport");
+    tab.currentPage = Math.max(0, Math.min(Math.max(0, tab.pageCount - 1), Number(tab.currentPage) || 0));
     const renderKey = `${tab.id}:${tab.bytes.byteLength}:${tab._rev || 1}:${tab.zoom}:${App.isTwoUpView}`;
     vp.className = "canvas-viewport filter-" + (tab.filter || "original") + (App.isTwoUpView ? " two-up-layout" : "");
 
@@ -970,7 +1094,13 @@
     vp.innerHTML = "";
     vp.dataset.renderedKey = renderKey;
 
-    const firstPage = await tab.pdfJsDoc.getPage(1);
+    let firstPage;
+    try {
+      firstPage = await tab.pdfJsDoc.getPage(1);
+    } catch (_) {
+      return;
+    }
+    if (myEpoch !== _canvasRenderEpoch || App.activeTabId !== tab.id) return;
     const defaultVp = firstPage.getViewport({ scale: tab.zoom * 1.35 });
     const rawFirst = firstPage.getViewport({ scale: 1.0 });
     tab.firstPageWidthPt = rawFirst.width || 612;
@@ -993,11 +1123,13 @@
     };
 
     const renderSinglePageWrap = async (wrap) => {
-      if (wrap.dataset.rendered === "1" || wrap.dataset.rendering === "1") return;
-      wrap.dataset.rendering = "1";
+      if (!wrap || wrap.dataset.rendered === "1" || wrap.dataset.rendering === "1") return;
       const pageIdx = Number(wrap.dataset.pageIndex);
+      if (!Number.isInteger(pageIdx) || pageIdx < 0 || pageIdx >= (tab.pdfJsDoc?.numPages || 0)) return;
+      wrap.dataset.rendering = "1";
       try {
         const page = await tab.pdfJsDoc.getPage(pageIdx + 1);
+        if (myEpoch !== _canvasRenderEpoch) return;
         const viewport = page.getViewport({ scale: tab.zoom * 1.35 });
         const wPx = Math.round(viewport.width);
         const hPx = Math.round(viewport.height);
@@ -1005,6 +1137,7 @@
         wrap.style.height = hPx + "px";
         const canvas = wrap.querySelector("canvas.pdf-render-canvas");
         const overlay = wrap.querySelector("canvas.overlay-canvas");
+        if (!canvas || !overlay) return;
         canvas.width = wPx;
         canvas.height = hPx;
         overlay.width = wPx;
@@ -1012,6 +1145,8 @@
         await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
         wrap.dataset.rendered = "1";
         drawOverlayForPage(tab, pageIdx, overlay, null, null, null);
+      } catch (_) {
+        // Superseded tab / destroyed worker during rapid tab churn — ignore safely
       } finally {
         wrap.dataset.rendering = "0";
       }
@@ -1061,10 +1196,12 @@
       { root: vp, rootMargin: "700px 0px" }
     );
 
-    vp.querySelectorAll(".page-wrapper").forEach((w) => App.pageObserver.observe(w));
+    scrollToPage(tab.currentPage, false);
     const targetWrap = vp.querySelector(`.page-wrapper[data-page-index="${tab.currentPage}"]`);
     if (targetWrap) await renderSinglePageWrap(targetWrap);
-    scrollToPage(tab.currentPage);
+    const nextWrap = vp.querySelector(`.page-wrapper[data-page-index="${tab.currentPage + 1}"]`);
+    if (nextWrap) renderSinglePageWrap(nextWrap);
+    vp.querySelectorAll(".page-wrapper").forEach((w) => App.pageObserver.observe(w));
   }
 
   async function renderSecondarySplitCanvas(tab) {
@@ -1084,7 +1221,12 @@
     header.textContent = `Reference Split Pane — ${tab.title}`;
     vp.appendChild(header);
 
-    const p1 = await tab.pdfJsDoc.getPage(1);
+    let p1;
+    try {
+      p1 = await tab.pdfJsDoc.getPage(1);
+    } catch (_) {
+      return;
+    }
     const defVp = p1.getViewport({ scale: tab.zoom * 1.15 });
     for (let i = 1; i <= tab.pageCount; i++) {
       const holder = document.createElement("div");
@@ -1101,15 +1243,18 @@
         entries.forEach(async (entry) => {
           if (!entry.isIntersecting || entry.target.dataset.done === "1") return;
           entry.target.dataset.done = "1";
-          const n = Number(entry.target.dataset.pageNum);
-          const page = await tab.pdfJsDoc.getPage(n);
-          const viewport = page.getViewport({ scale: tab.zoom * 1.15 });
-          const c = entry.target.querySelector("canvas");
-          c.width = Math.round(viewport.width);
-          c.height = Math.round(viewport.height);
-          entry.target.style.width = c.width + "px";
-          entry.target.style.height = c.height + "px";
-          await page.render({ canvasContext: c.getContext("2d"), viewport }).promise;
+          try {
+            const n = Number(entry.target.dataset.pageNum);
+            const page = await tab.pdfJsDoc.getPage(n);
+            const viewport = page.getViewport({ scale: tab.zoom * 1.15 });
+            const c = entry.target.querySelector("canvas");
+            if (!c) return;
+            c.width = Math.round(viewport.width);
+            c.height = Math.round(viewport.height);
+            entry.target.style.width = c.width + "px";
+            entry.target.style.height = c.height + "px";
+            await page.render({ canvasContext: c.getContext("2d"), viewport }).promise;
+          } catch (_) {}
         });
       },
       { root: vp, rootMargin: "500px 0px" }
@@ -1206,22 +1351,23 @@
     const t = activeTab();
     if (!t) return;
     const clamped = Math.max(0, Math.min(t.pageCount - 1, targetIdx));
+    const useSmooth = Math.abs(clamped - t.currentPage) <= 1;
     if (!fromHistory && clamped !== t.currentPage) {
       t.backStack.push(t.currentPage);
       t.fwdStack = [];
     }
     t.currentPage = clamped;
     document.getElementById("page-jump-input").value = clamped + 1;
-    scrollToPage(clamped);
+    scrollToPage(clamped, useSmooth);
     document.querySelectorAll(".thumb-card").forEach((el, idx) => el.classList.toggle("active", idx === clamped));
     if (t.path) {
       api("/recents/update-session", { method: "POST", json: { path: t.path, page: clamped, zoom: t.zoom, filter: t.filter } });
     }
   }
 
-  function scrollToPage(idx) {
+  function scrollToPage(idx, smooth = false) {
     const el = document.querySelector(`#primary-viewport .page-wrapper[data-page-index="${idx}"]`);
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (el) el.scrollIntoView({ behavior: smooth ? "smooth" : "instant", block: "start" });
   }
 
   // Page Organizer Grid (Rotate, Delete, Duplicate, Halve Spreads, Remove Blank Pages)
@@ -2083,12 +2229,17 @@
       return;
     }
 
-    (t.textItemsByPage || []).forEach((items, pIdx) => {
-      items.forEach((it) => {
+    (t.textItemsByPage || []).some((items, pIdx) => {
+      return items.some((it) => {
         const hay = norm(it.str || "");
         re.lastIndex = 0;
         let m;
         while ((m = re.exec(hay)) !== null) {
+          if (m[0].length === 0) {
+            re.lastIndex++;
+            if (re.lastIndex > hay.length) break;
+            continue;
+          }
           const fracStart = m.index / Math.max(1, hay.length);
           const fracWidth = Math.max(0.08, m[0].length / Math.max(1, hay.length));
           App.searchState.matches.push({
@@ -2099,8 +2250,9 @@
             nw: Math.max(0.015, it.nw * fracWidth),
             nh: it.nh,
           });
-          if (m[0].length === 0) re.lastIndex++;
+          if (App.searchState.matches.length >= 1500) return true;
         }
+        return false;
       });
     });
 
@@ -2608,6 +2760,8 @@
     cycleReadingFilter,
     toggleSplitView,
     copyPageMarkdown,
+    drawUnicodeSafePdfText,
+    ensureUniqueFormFieldName,
   };
 
   async function init() {

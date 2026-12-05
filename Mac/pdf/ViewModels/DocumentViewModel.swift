@@ -1184,7 +1184,7 @@ public final class DocumentViewModel: ObservableObject {
                 return
             }
         } else if let pwd = password, !pwd.isEmpty {
-            if appleDoc?.isLocked == true && appleDoc?.unlock(withPassword: pwd) == false {
+            if let doc = appleDoc, doc.isLocked, !Self.unlockPdfKitDocument(doc, password: pwd) {
                 self.isDocumentLocked = true
                 self.pendingLockedUrl = url
                 self.passwordError = "Incorrect password. Please try again."
@@ -1212,8 +1212,8 @@ public final class DocumentViewModel: ObservableObject {
             print("Native PDFDocumentHandle open failed, falling back to PDFKit: \(error)")
         }
 
-        if let pwd = password, appleDoc?.isLocked == true {
-            _ = appleDoc?.unlock(withPassword: pwd)
+        if let pwd = password, let doc = appleDoc, doc.isLocked {
+            _ = Self.unlockPdfKitDocument(doc, password: pwd)
         }
         if appleDoc?.isLocked == true {
             self.isDocumentLocked = true
@@ -1457,7 +1457,7 @@ public final class DocumentViewModel: ObservableObject {
         var pdfKitUnlocked = false
         if let pdfDoc = pdfTest {
             if pdfDoc.isLocked {
-                pdfKitUnlocked = pdfDoc.unlock(withPassword: trimmed)
+                pdfKitUnlocked = Self.unlockPdfKitDocument(pdfDoc, password: trimmed)
                 if !pdfKitUnlocked {
                     self.passwordError = "Incorrect password. Please try again."
                     self.isDocumentLocked = true
@@ -1560,7 +1560,7 @@ public final class DocumentViewModel: ObservableObject {
             isOldValid = (knownPwd == trimmedOld)
         } else if let testDoc = PDFDocument(url: url) {
             if testDoc.isLocked {
-                isOldValid = testDoc.unlock(withPassword: trimmedOld)
+                isOldValid = Self.unlockPdfKitDocument(testDoc, password: trimmedOld)
             } else {
                 isOldValid = true
             }
@@ -1681,41 +1681,45 @@ public final class DocumentViewModel: ObservableObject {
             var cgImage: CGImage? = nil
             var nsImage: NSImage? = nil
 
-            if let pdfDoc = pdfDoc, let p = pdfDoc.page(at: index) {
-                let pageRect = p.bounds(for: .cropBox)
-                let isRotated = (p.rotation % 180 != 0)
-                let baseWidth = isRotated ? pageRect.height : pageRect.width
-                let baseHeight = isRotated ? pageRect.width : pageRect.height
-                let targetWidth = max(1.0, baseWidth * effectiveDpi)
-                let targetHeight = max(1.0, baseHeight * effectiveDpi)
-                let targetSize = CGSize(width: targetWidth, height: targetHeight)
+            if let pdfDoc = pdfDoc {
+                Self.pdfKitLock.withLock {
+                    if let p = pdfDoc.page(at: index), p.document != nil {
+                        let pageRect = p.bounds(for: .cropBox)
+                        let isRotated = (p.rotation % 180 != 0)
+                        let baseWidth = isRotated ? pageRect.height : pageRect.width
+                        let baseHeight = isRotated ? pageRect.width : pageRect.height
+                        let targetWidth = max(1.0, baseWidth * effectiveDpi)
+                        let targetHeight = max(1.0, baseHeight * effectiveDpi)
+                        let targetSize = CGSize(width: targetWidth, height: targetHeight)
 
-                let width = Int(targetWidth)
-                let height = Int(targetHeight)
-                let colorSpace = CGColorSpaceCreateDeviceRGB()
-                if let context = CGContext(
-                    data: nil,
-                    width: width,
-                    height: height,
-                    bitsPerComponent: 8,
-                    bytesPerRow: width * 4,
-                    space: colorSpace,
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-                ) {
-                    context.setFillColor(NSColor.white.cgColor)
-                    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-                    context.saveGState()
-                    context.scaleBy(x: effectiveDpi, y: effectiveDpi)
-                    context.concatenate(p.transform(for: .cropBox))
-                    p.draw(with: .cropBox, to: context)
-                    context.restoreGState()
-                    if let cg = context.makeImage() {
-                        cgImage = cg
+                        let width = Int(targetWidth)
+                        let height = Int(targetHeight)
+                        let colorSpace = CGColorSpaceCreateDeviceRGB()
+                        if let context = CGContext(
+                            data: nil,
+                            width: width,
+                            height: height,
+                            bitsPerComponent: 8,
+                            bytesPerRow: width * 4,
+                            space: colorSpace,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                        ) {
+                            context.setFillColor(NSColor.white.cgColor)
+                            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                            context.saveGState()
+                            context.scaleBy(x: effectiveDpi, y: effectiveDpi)
+                            context.concatenate(p.transform(for: .cropBox))
+                            p.draw(with: .cropBox, to: context)
+                            context.restoreGState()
+                            if let cg = context.makeImage() {
+                                cgImage = cg
+                            }
+                        }
+
+                        if cgImage == nil {
+                            nsImage = p.thumbnail(of: targetSize, for: .cropBox)
+                        }
                     }
-                }
-
-                if cgImage == nil {
-                    nsImage = p.thumbnail(of: targetSize, for: .cropBox)
                 }
             } else if let doc = docHandle, index < doc.pageCount, let page = try? doc.getPage(index: index) {
                 cgImage = page.renderCGImage(dpiScale: effectiveDpi)
@@ -1875,8 +1879,10 @@ public final class DocumentViewModel: ObservableObject {
         }
     }
 
+    public nonisolated static let pdfKitLock = NSRecursiveLock()
     internal var thumbnailRenderTasks: [Int: Task<Void, Never>] = [:]
     internal var searchDebounceTask: Task<Void, Never>? = nil
+    internal var handleSyncTask: Task<Void, Never>? = nil
 
     /// Prunes rendered page bitmaps that are far from the user's current reading position.
     /// Caps peak memory usage even on multi-thousand page documents or high zoom levels.
@@ -1903,22 +1909,29 @@ public final class DocumentViewModel: ObservableObject {
         let docHandle = self.documentHandle
 
         thumbnailRenderTasks[index] = Task.detached(priority: .utility) { [weak self, pdfDocRef] in
-            _ = pdfDocRef
             guard let self = self, !Task.isCancelled else { return }
-            var baseThumb: NSImage? = nil
-            if let p = p, p.document != nil {
-                let pageRect = p.bounds(for: .cropBox)
-                let isRotated90or270 = (p.rotation == 90 || p.rotation == 270)
-                let origW = isRotated90or270 ? pageRect.height : pageRect.width
-                let origH = isRotated90or270 ? pageRect.width : pageRect.height
-                let targetH: CGFloat = 160.0
-                let targetW: CGFloat = max(40.0, targetH * (origW / max(1.0, origH)))
-                let targetSize = NSSize(width: targetW, height: targetH)
-                baseThumb = p.thumbnail(of: targetSize, for: .cropBox)
-            } else if let doc = docHandle, index < pageTotal, let page = try? doc.getPage(index: index) {
-                let thumbScale = 120.0 / max(page.size.width, page.size.height)
-                baseThumb = page.renderNSImage(dpiScale: thumbScale * 2.0)
-            }
+            let baseThumb: NSImage? = Self.pdfKitLock.withLock {
+                if let docRef = pdfDocRef, index < docRef.pageCount, let pageNow = docRef.page(at: index), pageNow.document != nil {
+                    let pageRect = pageNow.bounds(for: .cropBox)
+                    let isRotated90or270 = (pageNow.rotation == 90 || pageNow.rotation == 270)
+                    let origW = isRotated90or270 ? pageRect.height : pageRect.width
+                    let origH = isRotated90or270 ? pageRect.width : pageRect.height
+                    let targetH: CGFloat = 160.0
+                    let targetW: CGFloat = max(40.0, targetH * (origW / max(1.0, origH)))
+                    return pageNow.thumbnail(of: NSSize(width: targetW, height: targetH), for: .cropBox)
+                } else if let p = p, p.document != nil {
+                    let pageRect = p.bounds(for: .cropBox)
+                    let targetSize = NSSize(width: max(40.0, 160.0 * (pageRect.width / max(1.0, pageRect.height))), height: 160.0)
+                    return p.thumbnail(of: targetSize, for: .cropBox)
+                }
+                return nil
+            } ?? {
+                if let doc = docHandle, index < pageTotal, let page = try? doc.getPage(index: index) {
+                    let thumbScale = 120.0 / max(page.size.width, page.size.height)
+                    return page.renderNSImage(dpiScale: thumbScale * 2.0)
+                }
+                return nil
+            }()
 
             guard let base = baseThumb, !Task.isCancelled else {
                 _ = await MainActor.run {
