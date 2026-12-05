@@ -2283,9 +2283,34 @@
     if (byId("btn-replace-one")) byId("btn-replace-one").onclick = () => replaceMatches(false);
     if (byId("btn-replace-all")) byId("btn-replace-all").onclick = () => replaceMatches(true);
 
-    // Delete & Arrow-Key Nudge for Selected Canvas Element
+    // Unsaved-changes guard when closing desktop window
+    window.addEventListener("beforeunload", (ev) => {
+      if (App.tabs.some((t) => t.isModified)) {
+        ev.preventDefault();
+        ev.returnValue = "";
+      }
+    });
+
+    // Delete & Arrow-Key Nudge + Spacebar Pan + Global Enterprise Shortcuts (Ctrl+D Properties, Ctrl+/ Shortcuts)
+    let panOrigin = null;
     window.addEventListener("keydown", (e) => {
-      if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+      const inInput = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (ctrl && e.key.toLowerCase() === "d" && !e.altKey) {
+        e.preventDefault();
+        openDocumentPropertiesModal();
+        return;
+      }
+      if ((ctrl && e.key === "/") || (e.key === "?" && !inInput)) {
+        e.preventDefault();
+        openShortcutsHelpModal();
+        return;
+      }
+      if (e.code === "Space" && !inInput && !B.App.isHomeActive) {
+        B.App.isSpacePanning = true;
+        byId("primary-viewport")?.classList.add("panning");
+      }
+      if (inInput) return;
       const t = B.activeTab();
       if (!t || !t.selectedAnnId) return;
       const sel = t.annotations.find((a) => a.id === t.selectedAnnId);
@@ -2307,6 +2332,212 @@
         B.renderAllOverlays(t);
       }
     });
+    window.addEventListener("keyup", (e) => {
+      if (e.code === "Space") {
+        B.App.isSpacePanning = false;
+        panOrigin = null;
+        byId("primary-viewport")?.classList.remove("panning");
+      }
+    });
+    const pvp = byId("primary-viewport");
+    if (pvp) {
+      pvp.addEventListener("mousedown", (e) => {
+        if (B.App.isSpacePanning) {
+          e.stopPropagation();
+          panOrigin = { x: e.clientX, y: e.clientY, sl: pvp.scrollLeft, st: pvp.scrollTop };
+        }
+      }, true);
+      window.addEventListener("mousemove", (e) => {
+        if (panOrigin && B.App.isSpacePanning) {
+          pvp.scrollLeft = panOrigin.sl - (e.clientX - panOrigin.x);
+          pvp.scrollTop = panOrigin.st - (e.clientY - panOrigin.y);
+        }
+      });
+      window.addEventListener("mouseup", () => { panOrigin = null; });
+    }
+
+    if (byId("hero-sample-guide")) byId("hero-sample-guide").onclick = openInteractiveSampleGuidePdf;
+    if (byId("ws-props-btn")) byId("ws-props-btn").onclick = openDocumentPropertiesModal;
+    if (byId("btn-shortcuts-help")) byId("btn-shortcuts-help").onclick = openShortcutsHelpModal;
+    if (byId("btn-snapshot-tool")) byId("btn-snapshot-tool").onclick = capturePageSnapshotModal;
+  }
+
+  async function openInteractiveSampleGuidePdf() {
+    const doc = await PDFLib.PDFDocument.create();
+    doc.setTitle("EmDoc Enterprise v2.0 — Interactive Evaluation & Feature Guide");
+    doc.setAuthor("EmDoc Enterprise Architecture Team");
+    doc.setSubject("100% Air-Gapped Desktop PDF Workstation Evaluation");
+    doc.setKeywords(["Enterprise", "Air-Gapped", "AES-256", "X.509", "OCR", "PDF/A-2b"]);
+    const helv = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
+    const bold = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+    const cour = await doc.embedFont(PDFLib.StandardFonts.Courier);
+
+    // Page 1: Executive Overview & In-Place Text Edit Sandbox
+    const p1 = doc.addPage([612, 792]);
+    p1.drawRectangle({ x: 0, y: 716, width: 612, height: 76, color: PDFLib.rgb(0.08, 0.16, 0.36) });
+    p1.drawText("EMDOC ENTERPRISE PDF WORKSTATION — v2.0 EVALUATION GUIDE", { x: 42, y: 754, size: 14, font: bold, color: PDFLib.rgb(1, 1, 1) });
+    p1.drawText("100% Air-Gapped On-Device PDF Reader, Editor, Neural OCR, X.509 Signer & Redaction Suite", { x: 42, y: 734, size: 9.5, font: helv, color: PDFLib.rgb(0.75, 0.86, 1) });
+
+    p1.drawText("1. Test Direct In-Place PDF Text Editing", { x: 42, y: 676, size: 13, font: bold, color: PDFLib.rgb(0.09, 0.24, 0.58) });
+    p1.drawText("Switch to 'Edit Text & Stamps' -> click 'Edit PDF Text' -> click this sentence to edit it directly in-place!", { x: 42, y: 654, size: 10.5, font: helv, color: PDFLib.rgb(0.15, 0.18, 0.24) });
+    p1.drawText("Contract Value: $1,450,000.00   |   Effective Date: 2026-12-06   |   Status: DRAFT FOR REVIEW", { x: 42, y: 632, size: 10.5, font: cour, color: PDFLib.rgb(0.1, 0.1, 0.15) });
+
+    p1.drawText("2. Test Smart PII Pattern Redaction & FOIA / GDPR / HIPAA Exemption Codes", { x: 42, y: 584, size: 13, font: bold, color: PDFLib.rgb(0.09, 0.24, 0.58) });
+    p1.drawText("Click 'Security & Sign' -> 'Smart PII Redact' to auto-detect and redact the synthetic test items below:", { x: 42, y: 562, size: 10.5, font: helv, color: PDFLib.rgb(0.15, 0.18, 0.24) });
+    p1.drawText("Sample SSN: 123-45-6789   |   Sample Card: 4532-0151-1283-0366   |   Email: legal-audit@enterprise.org", { x: 42, y: 540, size: 10, font: cour, color: PDFLib.rgb(0.55, 0.1, 0.18) });
+    p1.drawText("Sample Phone: (415) 555-0198   |   Sample Host IPv4: 10.42.118.24", { x: 42, y: 522, size: 10, font: cour, color: PDFLib.rgb(0.55, 0.1, 0.18) });
+
+    // Page 2: Financial Table for Excel (.xlsx) Export + Interactive Form Demo
+    const p2 = doc.addPage([612, 792]);
+    p2.drawText("3. Sample Structured Financial Table (Test 'Export -> Excel .xlsx')", { x: 42, y: 740, size: 13, font: bold, color: PDFLib.rgb(0.09, 0.24, 0.58) });
+    const rows = [
+      "Department          Q1 Budget      Q2 Budget      Q3 Actual      Variance",
+      "Cloud Security      $320,000       $340,000       $315,000       -7.3%",
+      "Legal Discovery     $185,000       $190,000       $182,400       -4.0%",
+      "R&D Engineering     $640,000       $680,000       $675,200       -0.7%",
+      "Compliance Audit    $140,000       $145,000       $141,000       -2.8%",
+    ];
+    rows.forEach((r, idx) => {
+      p2.drawText(r, { x: 42, y: 706 - idx * 22, size: 10.5, font: idx === 0 ? bold : cour, color: PDFLib.rgb(0.1, 0.12, 0.18) });
+    });
+
+    const form = doc.getForm();
+    p2.drawText("4. Sample Interactive AcroForm Fields", { x: 42, y: 560, size: 13, font: bold, color: PDFLib.rgb(0.09, 0.24, 0.58) });
+    p2.drawText("Reviewer Name:", { x: 42, y: 526, size: 10.5, font: helv });
+    const tf = form.createTextField("Reviewer_Name");
+    tf.setText("Authorized Enterprise Reviewer");
+    tf.addToPage(p2, { x: 145, y: 518, width: 240, height: 22 });
+
+    const bytes = await doc.save();
+    await B.loadTabFromBytes("", "EmDoc_Enterprise_2.0_Evaluation_Guide.pdf", bytes, 0);
+    B.showToast("Opened interactive 2-page Enterprise Evaluation & Feature Guide!");
+  }
+
+  async function openDocumentPropertiesModal() {
+    const t = B.activeTab();
+    if (!t) return B.showToast("Open a PDF first to inspect properties & metadata");
+    const doc = await PDFLib.PDFDocument.load(t.bytes, { ignoreEncryption: true });
+    const hashBuf = await crypto.subtle.digest("SHA-256", t.bytes);
+    const shaHex = Array.from(new Uint8Array(hashBuf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+
+    B.showModal(
+      "Document Properties, Metadata & Cryptographic SHA-256",
+      `
+      <div style="padding:8px 10px;background:var(--bg);border-radius:6px;font-size:11px;font-family:Consolas,monospace;word-break:break-all;">
+        <div><strong>File Size:</strong> ${B.formatBytes(t.bytes.byteLength)} • <strong>Pages:</strong> ${t.pageCount} • <strong>Encrypted:</strong> ${t.wasEncrypted ? "AES-256 Protected" : "No"}</div>
+        <div style="color:var(--success);margin-top:3px;"><strong>SHA-256:</strong> ${shaHex}</div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div class="field-row"><label>Title:</label><input id="md-title" value="${B.escapeHtml(doc.getTitle() || "")}" /></div>
+        <div class="field-row"><label>Author:</label><input id="md-author" value="${B.escapeHtml(doc.getAuthor() || "")}" /></div>
+        <div class="field-row"><label>Subject:</label><input id="md-subject" value="${B.escapeHtml(doc.getSubject() || "")}" /></div>
+        <div class="field-row"><label>Keywords:</label><input id="md-kw" value="${B.escapeHtml(doc.getKeywords() || "")}" /></div>
+        <div class="field-row"><label>Creator:</label><input id="md-creator" value="${B.escapeHtml(doc.getCreator() || "EmDoc Enterprise 2.0")}" /></div>
+        <div class="field-row"><label>Producer:</label><input id="md-prod" value="${B.escapeHtml(doc.getProducer() || "")}" /></div>
+      </div>
+      `,
+      [
+        { label: "Cancel", onClick: (c) => c() },
+        {
+          label: "Apply Metadata",
+          primary: true,
+          onClick: async (close) => {
+            const title = document.getElementById("md-title").value;
+            const author = document.getElementById("md-author").value;
+            const subject = document.getElementById("md-subject").value;
+            const kw = document.getElementById("md-kw").value.split(",").map((s) => s.trim()).filter(Boolean);
+            const creator = document.getElementById("md-creator").value;
+            const prod = document.getElementById("md-prod").value;
+            close();
+            await B.mutatePdfStructure(t, async (d) => {
+              d.setTitle(title); d.setAuthor(author); d.setSubject(subject); d.setKeywords(kw); d.setCreator(creator); d.setProducer(prod);
+            }, "Updated PDF Info dictionary metadata");
+          },
+        },
+      ]
+    );
+  }
+
+  function openShortcutsHelpModal() {
+    const pairs = [
+      ["Ctrl + K", "Command Palette (40+ Actions)"],
+      ["Ctrl + O / Ctrl + N", "Open PDF / New Template"],
+      ["Ctrl + S / Ctrl + Shift + S", "Save / Save As"],
+      ["Ctrl + F", "Find, Replace & Redact Bar"],
+      ["Ctrl + D", "Document Properties & SHA-256"],
+      ["Ctrl + Z / Ctrl + Y", "Undo / Redo (40-Step Stack)"],
+      ["Ctrl + Alt + D", "Cycle Smart Dark / Sepia / E-Ink"],
+      ["Ctrl + Alt + S", "Toggle Dual-Pane Split View"],
+      ["Ctrl + Shift + M", "Copy Page as Clean Markdown"],
+      ["Space + Drag", "Smooth Hand-Pan Across Page"],
+      ["Alt + Left / Right", "Back / Forward Jump History"],
+      ["Delete / Arrow Keys", "Delete / Nudge Selected Element"],
+      ["Ctrl + L / F11", "Full-Screen Presentation Mode"],
+      ["Ctrl + P", "Crisp Vector Multi-Page Print"],
+    ];
+    const html = pairs.map(([k, d]) => `<div style="display:flex;justify-content:space-between;padding:5px 8px;background:var(--bg);border-radius:5px;font-size:11.5px;"><span>${B.escapeHtml(d)}</span><span class="kbd">${B.escapeHtml(k)}</span></div>`).join("");
+    B.showModal("Master Keyboard Shortcuts Reference", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">${html}</div>`, [{ label: "Done", primary: true, onClick: (c) => c() }]);
+  }
+
+  async function capturePageSnapshotModal() {
+    const t = B.activeTab();
+    if (!t) return B.showToast("Open a PDF first to capture a high-DPI page snapshot");
+    const p = await t.pdfJsDoc.getPage(t.currentPage + 1);
+    const vp = p.getViewport({ scale: 2.5 });
+    const c = document.createElement("canvas");
+    c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    await p.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+    const dataUrl = c.toDataURL("image/png");
+    B.showModal(
+      `High-DPI Page Snapshot — Page ${t.currentPage + 1} (${c.width}×${c.height} px)`,
+      `<div style="text-align:center;"><img src="${dataUrl}" style="max-height:310px;max-width:100%;border-radius:6px;border:1px solid var(--border);" /></div>`,
+      [
+        { label: "Close", onClick: (cl) => cl() },
+        {
+          label: "Copy PNG to Clipboard",
+          onClick: async (cl) => {
+            try {
+              const blob = await fetch(dataUrl).then((r) => r.blob());
+              await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+              B.showToast("Copied 180 DPI PNG snapshot to clipboard!");
+            } catch (_) {}
+            cl();
+          },
+        },
+        {
+          label: "Save PNG File…",
+          primary: true,
+          onClick: async (cl) => {
+            const bytes = new Uint8Array(await fetch(dataUrl).then((r) => r.arrayBuffer()));
+            await fetch(`/api/file/save-bytes?saveAs=1&defaultName=${encodeURIComponent(`Snapshot_Page_${t.currentPage + 1}.png`)}&token=${encodeURIComponent(B.TOKEN)}`, { method: "POST", body: bytes });
+            cl();
+            B.showToast("Saved high-DPI PNG snapshot");
+          },
+        },
+      ]
+    );
+  }
+
+  function getPaletteCommands() {
+    return [
+      { name: "Open Interactive Evaluation & Feature Guide PDF", kbd: "", run: () => openInteractiveSampleGuidePdf() },
+      { name: "Run Offline Multi-Language Neural OCR…", kbd: "", run: () => openOfflineOcrModal() },
+      { name: "Export to Word (.docx), Excel (.xlsx), PowerPoint (.pptx)…", kbd: "", run: () => openExportStudioModal() },
+      { name: "Save ISO 19005-2 PDF/A-2b Archival Copy…", kbd: "", run: () => exportPdfAFlow() },
+      { name: "Sign with Cryptographic X.509 / ECDSA-P256 Digital ID…", kbd: "", run: () => openDigitalSignatureModal(B.activeTab()) },
+      { name: "Smart PII Pattern Redaction (SSN / Cards / Emails + FOIA)…", kbd: "", run: () => openSmartPiiModal(B.activeTab()) },
+      { name: "Passwords, AES-256, Change Password & Unlock Studio…", kbd: "", run: () => openPasswordStudioModal(B.activeTab()) },
+      { name: "PDF/UA Accessibility, Space Audit & XRef Repair…", kbd: "", run: () => openPreflightModal() },
+      { name: "Embedded File Attachments & PDF Portfolio…", kbd: "", run: () => openAttachmentsModal() },
+      { name: "Multi-File Enterprise Batch Pipeline Processor…", kbd: "", run: () => openBatchPipelineModal() },
+      { name: "Dual Visual Pixel-Diff + Semantic Clause Compare…", kbd: "", run: () => openDualCompareModal() },
+      { name: "Poster / Blueprint 2×2 & 3×3 Tile Split…", kbd: "", run: () => openPosterTileModal() },
+      { name: "Granular Hidden-Data & Metadata Sanitizer…", kbd: "", run: () => openGranularSanitizerModal() },
+      { name: "Document Properties, Metadata & SHA-256 Digest…", kbd: "Ctrl+D", run: () => openDocumentPropertiesModal() },
+      { name: "Capture High-DPI Page Snapshot PNG…", kbd: "", run: () => capturePageSnapshotModal() },
+      { name: "Google Chrome & Microsoft Edge PDF Extension Setup…", kbd: "", run: () => openBrowserExtensionModal() },
+      { name: "Keyboard Shortcuts Cheat-Sheet…", kbd: "Ctrl+/", run: () => openShortcutsHelpModal() },
+    ];
   }
 
   window.EmDocSuite = {
@@ -2319,5 +2550,9 @@
     handleBrowserCompanionLink,
     importDroppedAnnotationFile,
     openBrowserExtensionModal,
+    openInteractiveSampleGuidePdf,
+    openDocumentPropertiesModal,
+    openShortcutsHelpModal,
+    getPaletteCommands,
   };
 })();

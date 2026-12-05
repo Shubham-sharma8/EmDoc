@@ -9,3 +9,5 @@ Windows/cmd/installer/payload/*.gz
 Windows/cmd/installer/payload/*.zip
 Windows/dist/*.exe
 Windows/dist/*.zip
+Windows/dist/*.dmg
+Mac/dist/*.dmg

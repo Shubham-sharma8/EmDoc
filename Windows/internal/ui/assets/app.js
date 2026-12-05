@@ -1370,36 +1370,75 @@
     if (el) el.scrollIntoView({ behavior: smooth ? "smooth" : "instant", block: "start" });
   }
 
-  // Page Organizer Grid (Rotate, Delete, Duplicate, Halve Spreads, Remove Blank Pages)
+  // Page Organizer Grid (Drag-to-Reorder, Shift-Range, Odd/Even, Reverse, Extract, Rotate, Halve Spreads, Auto-Crop, Remove Blanks)
   async function renderOrganizeGrid(tab) {
     const grid = document.getElementById("organize-view");
     grid.innerHTML = `
-      <div style="grid-column: 1 / -1; display:flex; gap:8px; flex-wrap:wrap; background:var(--panel); padding:10px 14px; border-radius:9px; border:1px solid var(--border); align-items:center;">
-        <strong>Page Organizer (${tab.pageCount} pages)</strong>
-        <button class="pill-btn" id="org-rot-ccw">⟲ Rotate Left</button>
-        <button class="pill-btn" id="org-rot-cw">⟳ Rotate Right</button>
+      <div style="grid-column: 1 / -1; display:flex; gap:6px; flex-wrap:wrap; background:var(--panel); padding:10px 14px; border-radius:9px; border:1px solid var(--border); align-items:center;">
+        <strong>Organize (${tab.pageCount}p • Drag cards to reorder)</strong>
+        <button class="icon-btn" id="org-sel-all">All</button>
+        <button class="icon-btn" id="org-sel-odd">Odd</button>
+        <button class="icon-btn" id="org-sel-even">Even</button>
+        <button class="pill-btn" id="org-rot-ccw">⟲ Left</button>
+        <button class="pill-btn" id="org-rot-cw">⟳ Right</button>
+        <button class="pill-btn" id="org-rev">⇅ Reverse</button>
         <button class="pill-btn" id="org-dup">⧉ Duplicate</button>
-        <button class="pill-btn" id="org-blank">＋ Insert Blank</button>
-        <button class="pill-btn" id="org-halve">📖 Halve Double-Page Spreads</button>
-        <button class="pill-btn" id="org-autocrop">✂ Auto-Crop Margins</button>
-        <button class="pill-btn" id="org-rm-blanks">🧹 Remove Blank Pages</button>
-        <button class="pill-btn" id="org-split">✂ Split PDF…</button>
-        <button class="danger-btn" id="org-del">🗑 Delete Selected</button>
+        <button class="pill-btn" id="org-extract">↗ Extract</button>
+        <button class="pill-btn" id="org-blank">＋ Blank</button>
+        <button class="pill-btn" id="org-halve">Halve Spreads</button>
+        <button class="pill-btn" id="org-autocrop">Auto-Crop</button>
+        <button class="pill-btn" id="org-rm-blanks">Strip Blanks</button>
+        <button class="pill-btn" id="org-split">Split…</button>
+        <button class="danger-btn" id="org-del">Delete</button>
         <button class="primary-btn" id="org-done" style="margin-left:auto;">Done</button>
       </div>
     `;
 
+    let dragSrcIdx = null;
     for (let i = 1; i <= tab.pageCount; i++) {
       const idx = i - 1;
       const card = document.createElement("div");
       card.className = "org-card" + (tab.selectedOrgPages.has(idx) ? " selected" : "");
+      card.draggable = true;
       const c = document.createElement("canvas");
       const lbl = document.createElement("strong");
       lbl.textContent = "Page " + i;
       card.appendChild(c);
       card.appendChild(lbl);
+
+      card.ondragstart = (ev) => {
+        dragSrcIdx = idx;
+        ev.dataTransfer.effectAllowed = "move";
+        card.style.opacity = "0.45";
+      };
+      card.ondragend = () => { card.style.opacity = "1"; };
+      card.ondragover = (ev) => { ev.preventDefault(); card.style.borderColor = "var(--accent)"; };
+      card.ondragleave = () => { card.style.borderColor = ""; };
+      card.ondrop = async (ev) => {
+        ev.preventDefault();
+        card.style.borderColor = "";
+        if (dragSrcIdx === null || dragSrcIdx === idx) return;
+        const from = dragSrcIdx;
+        const to = idx;
+        await mutatePdfStructure(tab, async (doc) => {
+          const out = await PDFLib.PDFDocument.create();
+          const order = Array.from({ length: doc.getPageCount() }, (_, k) => k);
+          const [moved] = order.splice(from, 1);
+          order.splice(to, 0, moved);
+          const copied = await out.copyPages(doc, order);
+          copied.forEach((p) => out.addPage(p));
+          tab.selectedOrgPages = new Set([to]);
+          return await out.save();
+        }, `Moved Page ${from + 1} → Page ${to + 1}`);
+      };
+
       card.onclick = (ev) => {
-        if (ev.ctrlKey || ev.metaKey) {
+        if (ev.shiftKey && tab.selectedOrgPages.size > 0) {
+          const anchor = Array.from(tab.selectedOrgPages)[0];
+          const lo = Math.min(anchor, idx);
+          const hi = Math.max(anchor, idx);
+          for (let r = lo; r <= hi; r++) tab.selectedOrgPages.add(r);
+        } else if (ev.ctrlKey || ev.metaKey) {
           if (tab.selectedOrgPages.has(idx)) tab.selectedOrgPages.delete(idx);
           else tab.selectedOrgPages.add(idx);
         } else {
@@ -1414,9 +1453,38 @@
         c.width = Math.round(vp.width);
         c.height = Math.round(vp.height);
         c.style.background = "#fff";
-        p.render({ canvasContext: c.getContext("2d"), viewport: vp });
-      });
+        p.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise.catch(() => {});
+      }).catch(() => {});
     }
+
+    document.getElementById("org-sel-all").onclick = () => {
+      tab.selectedOrgPages = new Set(Array.from({ length: tab.pageCount }, (_, k) => k));
+      renderOrganizeGrid(tab);
+    };
+    document.getElementById("org-sel-odd").onclick = () => {
+      tab.selectedOrgPages = new Set(Array.from({ length: tab.pageCount }, (_, k) => k).filter((k) => k % 2 === 0));
+      renderOrganizeGrid(tab);
+    };
+    document.getElementById("org-sel-even").onclick = () => {
+      tab.selectedOrgPages = new Set(Array.from({ length: tab.pageCount }, (_, k) => k).filter((k) => k % 2 === 1));
+      renderOrganizeGrid(tab);
+    };
+    document.getElementById("org-rev").onclick = () => mutatePdfStructure(tab, async (doc) => {
+      const out = await PDFLib.PDFDocument.create();
+      const revOrder = Array.from({ length: doc.getPageCount() }, (_, k) => doc.getPageCount() - 1 - k);
+      const copied = await out.copyPages(doc, revOrder);
+      copied.forEach((p) => out.addPage(p));
+      return await out.save();
+    }, "Reversed page order");
+    document.getElementById("org-extract").onclick = async () => {
+      const doc = await PDFLib.PDFDocument.load(tab.bytes, { ignoreEncryption: true });
+      const out = await PDFLib.PDFDocument.create();
+      const indices = Array.from(tab.selectedOrgPages).sort((a, b) => a - b);
+      const copied = await out.copyPages(doc, indices);
+      copied.forEach((p) => out.addPage(p));
+      const newBytes = await out.save();
+      await loadTabFromBytes("", tab.title.replace(/\.pdf$/i, "") + `_Extracted_${indices.length}p.pdf`, newBytes, 0);
+    };
 
     document.getElementById("org-done").onclick = () => { tab.mode = "view"; renderShell(); };
     document.getElementById("org-rot-cw").onclick = () => mutatePdfStructure(tab, async (doc) => {
@@ -2159,12 +2227,15 @@
     };
   }
 
-  // Command Palette (Ctrl+K)
+  // Command Palette (Ctrl+K) with Arrow-Key Navigation + Full Enterprise Catalog
   function openCommandPalette() {
+    const suiteCmds = window.EmDocSuite?.getPaletteCommands ? window.EmDocSuite.getPaletteCommands() : [];
     const cmds = [
+      ...suiteCmds,
       { name: "Open PDF File…", kbd: "Ctrl+O", run: () => promptAndOpenPDF(true) },
       { name: "New Blank PDF Document", kbd: "Ctrl+N", run: () => createNewBlankTab() },
       { name: "Save PDF Document", kbd: "Ctrl+S", run: () => saveActiveTab(false) },
+      { name: "Save PDF As…", kbd: "Ctrl+Shift+S", run: () => saveActiveTab(true) },
       { name: "Toggle Smart Dark / Night Reading Mode", kbd: "Ctrl+Alt+D", run: () => cycleReadingFilter() },
       { name: "Toggle Dual-Pane Split View", kbd: "Ctrl+Alt+S", run: () => toggleSplitView() },
       { name: "Copy Current Page as Clean Markdown", kbd: "Ctrl+Shift+M", run: () => copyPageMarkdown() },
@@ -2172,7 +2243,6 @@
       { name: "Merge / Duplex Interleave PDFs…", kbd: "", run: () => openMergeModal() },
       { name: "N-Up & Saddle-Stitch Booklet Imposition…", kbd: "", run: () => openImpositionModal() },
       { name: "Enhance Scanned PDF…", kbd: "", run: () => openEnhanceScanModal() },
-      { name: "Visual Pixel-Diff Compare Two PDFs…", kbd: "", run: () => openCompareModal() },
       { name: "Stamp Offline QR Code…", kbd: "", run: () => openQrStampModal() },
       { name: "Compress / Optimize PDF…", kbd: "", run: () => compressActiveOrPick() },
       { name: "Set EmDoc as Default Windows PDF App", kbd: "", run: () => api("/win/set-default", { method: "POST" }) },
@@ -2180,27 +2250,35 @@
     ];
 
     showModal(
-      "Command Palette",
-      `<input id="cmd-filter" placeholder="Type a command (e.g. Dark, Split, Booklet, QR, Default, Merge)…" style="background:var(--bg);border:1px solid var(--border);border-radius:7px;padding:8px 12px;width:100%;" /><div id="cmd-results" style="display:flex;flex-direction:column;gap:4px;max-height:310px;overflow-y:auto;"></div>`,
+      "Command Palette (↑/↓ to Navigate • Enter to Run)",
+      `<input id="cmd-filter" placeholder="Type any command (e.g. OCR, DOCX, Sign, Redact, PDF/A, Preflight, Booklet, Dark)…" style="background:var(--bg);border:1px solid var(--border);border-radius:7px;padding:8px 12px;width:100%;" /><div id="cmd-results" style="display:flex;flex-direction:column;gap:4px;max-height:310px;overflow-y:auto;"></div>`,
       [{ label: "Close (Esc)", onClick: (c) => c() }]
     );
 
     const input = document.getElementById("cmd-filter");
     const list = document.getElementById("cmd-results");
+    let selIdx = 0;
+    let filtered = cmds;
+
     const draw = () => {
       const q = input.value.trim().toLowerCase();
+      filtered = cmds.filter((c) => !q || c.name.toLowerCase().includes(q));
+      selIdx = Math.max(0, Math.min(selIdx, Math.max(0, filtered.length - 1)));
       list.innerHTML = "";
-      cmds
-        .filter((c) => !q || c.name.toLowerCase().includes(q))
-        .forEach((c) => {
-          const item = document.createElement("div");
-          item.className = "cmd-item";
-          item.innerHTML = `<span>${escapeHtml(c.name)}</span>${c.kbd ? `<span class="kbd">${c.kbd}</span>` : ""}`;
-          item.onclick = () => { closeModal(); c.run(); };
-          list.appendChild(item);
-        });
+      filtered.forEach((c, idx) => {
+        const item = document.createElement("div");
+        item.className = "cmd-item" + (idx === selIdx ? " selected" : "");
+        item.innerHTML = `<span>${escapeHtml(c.name)}</span>${c.kbd ? `<span class="kbd">${c.kbd}</span>` : ""}`;
+        item.onclick = () => { closeModal(); c.run(); };
+        list.appendChild(item);
+      });
     };
-    input.oninput = draw;
+    input.oninput = () => { selIdx = 0; draw(); };
+    input.onkeydown = (ev) => {
+      if (ev.key === "ArrowDown") { ev.preventDefault(); selIdx = Math.min(filtered.length - 1, selIdx + 1); draw(); }
+      else if (ev.key === "ArrowUp") { ev.preventDefault(); selIdx = Math.max(0, selIdx - 1); draw(); }
+      else if (ev.key === "Enter" && filtered[selIdx]) { ev.preventDefault(); const fn = filtered[selIdx].run; closeModal(); fn(); }
+    };
     draw();
     setTimeout(() => input.focus(), 30);
   }

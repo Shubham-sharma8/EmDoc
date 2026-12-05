@@ -24,6 +24,7 @@
 | **[`Windows/`](./Windows)** | Native **Windows 10 & Windows 11** application (~45 MB self-contained suite: `Go 1.27`, Win32 API, `WebView2`, `pdfcpu`, bundled 4-language `Tesseract` WASM SIMD LSTM Neural OCR, 168 CJK/CID CMaps, 14 Standard Fonts, native `.docx`/`.xlsx`/`.pptx` Office Open XML exporters, X.509/ECDSA-P256 & PKCS#7 crypto) + **5-Step Graphical Setup Wizard (`EmDoc-Setup-2.0.exe`, ~40 MB)** (`x64` & `ARM64`). |
 | **[`docs/images/`](./docs/images)** | High-DPI product screenshots and step-by-step visual Windows installation diagrams. |
 | **[`SECURITY_AND_COMPLIANCE.md`](./SECURITY_AND_COMPLIANCE.md)** | Enterprise InfoSec architecture audit, sandbox entitlements, air-gapped proof, and cryptographic posture. |
+| **[`ENTERPRISE_DEPLOYMENT_MDM.md`](./ENTERPRISE_DEPLOYMENT_MDM.md)** | Mass-deployment playbook for **1,000+ Windows PCs & Macs** (Microsoft Intune, SCCM, GPO Default `.pdf` XML, Chrome/Edge Extension policy, Jamf Pro, Kandji). |
 | **[`THIRD_PARTY_LICENSES.md`](./THIRD_PARTY_LICENSES.md)** | Software Bill of Materials (SBOM) — **100% permissive licenses (`MIT`, `Apache-2.0`, `BSD-3-Clause`, `0BSD`)**, zero GPL/AGPL copyleft. |
 
 ---
@@ -58,6 +59,7 @@
 ## Windows Installation Guide (`Windows/dist/EmDoc-Setup-2.0.exe`)
 
 Pre-compiled Windows installers are available in [`Windows/dist/`](./Windows/dist) (and on the **GitHub Releases** page):
+- **`EmDoc-macOS-Universal-2.0.dmg`** (macOS 14+ Universal Binary — Apple Silicon `M1–M4` & Intel `x86_64`)
 - **`EmDoc-Setup-2.0.exe`** (`x64` — 64-bit Intel & AMD Windows 10 / 11)
 - **`EmDoc-Setup-2.0-arm64.exe`** (`ARM64` — Windows 11 on ARM / Snapdragon / Surface / Parallels)
 - **`EmDoc-Portable-2.0-x64.exe`** (Zero-install standalone executable)

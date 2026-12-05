@@ -1,6 +1,7 @@
-d658fb905bd6bddf6b712657f7ff0064764554af17b913be18ed2c2d2dcc6df7  EmDoc-Setup-2.0.exe
-d658fb905bd6bddf6b712657f7ff0064764554af17b913be18ed2c2d2dcc6df7  EmDoc-Setup-2.0-x64.exe
-bfd1031e4b6a750baaf3ccd8718e29c0e5775606e76d99f99b312d46d7773afb  EmDoc-Setup-2.0-arm64.exe
-ccd1096c1c1f575820c9af6f06316c0c49caa2085dae2bf4d1959387ea83ecc4  EmDoc-Portable-2.0-x64.exe
-aef1699745e120d48dfbdf4901b16eb7fa66e6ce98c81bddd214641fe6f01b4f  EmDoc-Portable-2.0-arm64.exe
+898b763018becc464b6260076fe4d7f8eca7024a83fa7e74406cfd78d5f906a3  EmDoc-macOS-Universal-2.0.dmg
+605b6cde65a041ae1ea0015e5b92ddb0ce6ad10e1793a1d43aca0145c51b5639  EmDoc-Setup-2.0.exe
+605b6cde65a041ae1ea0015e5b92ddb0ce6ad10e1793a1d43aca0145c51b5639  EmDoc-Setup-2.0-x64.exe
+edf104c1ab0cfcc407eab245140821fe396e232de70e7a084086afda3cf816be  EmDoc-Setup-2.0-arm64.exe
+d1d4c4e3a2e9dce29991c289cb73b5c0abbd7bfdfb6b11eabe4fc406bf0373f6  EmDoc-Portable-2.0-x64.exe
+4899463dfcb80a4c35f4b5db3fce235f5cfc148186c35ee40dc40859c28b79ea  EmDoc-Portable-2.0-arm64.exe
 a42d5e112b690beab38d6f7c07c13bb934ea1be78d97e8453fcd3961195d8a2d  EmDoc-Chrome-Edge-Extension-2.0.zip

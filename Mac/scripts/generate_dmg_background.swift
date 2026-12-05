@@ -81,7 +81,7 @@ func renderInstallerArtwork(scale: CGFloat) -> Data {
         .foregroundColor: NSColor(red: 0.52, green: 0.78, blue: 1.0, alpha: 1.0),
         .paragraphStyle: centerStyle
     ]
-    ("COGIFY" as NSString).draw(in: NSRect(x: 38, y: 28, width: 68, height: 15), withAttributes: brandTagAttrs)
+    ("ENTERPRISE" as NSString).draw(in: NSRect(x: 34, y: 28, width: 76, height: 15), withAttributes: brandTagAttrs)
 
     // Title: EmDoc
     let titleAttrs: [NSAttributedString.Key: Any] = [
@@ -285,7 +285,7 @@ func renderInstallerArtwork(scale: CGFloat) -> Data {
         .foregroundColor: NSColor(white: 0.46, alpha: 1.0),
         .paragraphStyle: centerStyle
     ]
-    ("Cogify • https://cogify.me/emdoc" as NSString).draw(
+    ("EmDoc Enterprise PDF Workstation v2.0 • MIT Permissive" as NSString).draw(
         in: NSRect(x: 38, y: 398, width: width - 76, height: 14),
         withAttributes: footerAttrs
     )

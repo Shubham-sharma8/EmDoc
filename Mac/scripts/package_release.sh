@@ -2,8 +2,7 @@
 set -euo pipefail
 
 # ==============================================================================
-# EmDoc v2.0 - Xcode Archive, Direct Distribution & Verified DMG Builder
-# Cogify (https://cogify.me/emdoc) • Team ID: 9TKKPN6F59
+# EmDoc Enterprise v2.0 - Universal Xcode Archive & DMG Builder
 # ==============================================================================
 # Usage:
 #   ./pdf/scripts/package_release.sh
@@ -285,8 +284,8 @@ cat > "${RELEASE_DIR}/release-manifest.json" <<JSON
   "publishedAt": "${PUBLISHED_AT}",
   "dmgFileName": "${DMG_NAME}",
   "canonicalFileName": "${APP_NAME}.dmg",
-  "downloadUrl": "https://cogify.me/downloads/${DMG_NAME}",
-  "latestDownloadUrl": "https://cogify.me/downloads/${APP_NAME}.dmg",
+  "downloadUrl": "https://github.com/Shubham-sharma8/EmDoc/releases/download/v2.0.0/${DMG_NAME}",
+  "latestDownloadUrl": "https://github.com/Shubham-sharma8/EmDoc/releases/latest/download/${DMG_NAME}",
   "fileSizeBytes": ${DMG_BYTES},
   "fileSizeFormatted": "${DMG_HUMAN_SIZE}",
   "sha256": "${SHA256_HASH}"
@@ -295,7 +294,7 @@ JSON
 
 # Generate ready-to-paste website download HTML widget
 cat > "${RELEASE_DIR}/website-download-snippet.html" <<HTML
-<!-- EmDoc v${APP_VERSION} Website Download Widget (https://cogify.me/emdoc) -->
+<!-- EmDoc Enterprise v${APP_VERSION} Download Card -->
 <div class="emdoc-download-card" style="max-width: 480px; padding: 24px; border-radius: 16px; background: linear-gradient(180deg, #0D111A 0%, #151B28 100%); color: #FFFFFF; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif; border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 20px 40px rgba(0,0,0,0.35);">
   <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
     <div style="display: flex; align-items: center; gap: 10px;">
