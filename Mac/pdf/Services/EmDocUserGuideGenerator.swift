@@ -250,13 +250,13 @@ public final class EmDocUserGuideGenerator {
             .font: NSFont.systemFont(ofSize: 10, weight: .bold),
             .foregroundColor: NSColor(calibratedRed: 0.1, green: 0.3, blue: 0.7, alpha: 1.0)
         ]
-        "PUBLISHED BY COGIFY • CREATED BY SHUBHAM SHARMA (DELHI)".draw(at: CGPoint(x: 62, y: currentY - 22), withAttributes: cTitleAttrs)
+        "EMDOC ENTERPRISE PDF WORKSTATION • ARCHITECTURE & SECURITY EDITION".draw(at: CGPoint(x: 62, y: currentY - 22), withAttributes: cTitleAttrs)
 
         let cBodyAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 9, weight: .regular),
             .foregroundColor: NSColor.textColor
         ]
-        "Official Website: cogify.me • EmDoc: cogify.me/emdoc • Privacy: cogify.me/emdoc/privacy".draw(
+        "100% Air-Gapped On-Device PDF Engine • FIPS AES-256 • X.509 PKCS#12 • Zero Telemetry".draw(
             in: CGRect(x: 62, y: currentY - 48, width: pageRect.width - 124, height: 26),
             withAttributes: cBodyAttrs
         )
@@ -820,19 +820,19 @@ public final class EmDocUserGuideGenerator {
             .font: NSFont.systemFont(ofSize: 11, weight: .bold),
             .foregroundColor: NSColor(calibratedRed: 0.08, green: 0.25, blue: 0.65, alpha: 1.0)
         ]
-        "COGIFY • LEAD ARCHITECT: SHUBHAM SHARMA (DELHI)".draw(at: CGPoint(x: 64, y: currentY - 22), withAttributes: cTitleAttrs)
+        "EMDOC ENTERPRISE GOVERNANCE & DEPLOYMENT".draw(at: CGPoint(x: 64, y: currentY - 22), withAttributes: cTitleAttrs)
 
         let webAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedSystemFont(ofSize: 9.5, weight: .bold),
             .foregroundColor: NSColor(calibratedRed: 0.1, green: 0.45, blue: 0.9, alpha: 1.0)
         ]
-        "Website: https://cogify.me • EmDoc: https://cogify.me/emdoc".draw(at: CGPoint(x: 64, y: currentY - 38), withAttributes: webAttrs)
+        "Platforms: macOS Universal (arm64/x86_64) & Windows 10/11 (x64/ARM64)".draw(at: CGPoint(x: 64, y: currentY - 38), withAttributes: webAttrs)
 
         let legalAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 8.5, weight: .medium),
             .foregroundColor: NSColor(calibratedRed: 0.2, green: 0.35, blue: 0.55, alpha: 1.0)
         ]
-        "Privacy: https://cogify.me/emdoc/privacy • Terms: https://cogify.me/terms".draw(at: CGPoint(x: 64, y: currentY - 52), withAttributes: legalAttrs)
+        "License: MIT Permissive • Zero GPL/AGPL Copyleft • Air-Gapped MDM Ready".draw(at: CGPoint(x: 64, y: currentY - 52), withAttributes: legalAttrs)
 
         let cDescAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 8, weight: .regular),
@@ -1037,7 +1037,7 @@ public final class EmDocUserGuideGenerator {
             .font: NSFont.systemFont(ofSize: 8.5, weight: .regular),
             .foregroundColor: NSColor.secondaryLabelColor
         ]
-        "EmDoc v2.0 • Cogify (cogify.me/emdoc) • Shubham Sharma, Delhi • 100% Offline".draw(
+        "EmDoc Enterprise Workstation v2.0 • 100% Air-Gapped On-Device PDF Suite".draw(
             at: CGPoint(x: 48, y: 28),
             withAttributes: fAttrs
         )

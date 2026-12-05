@@ -45,6 +45,10 @@ struct FileCommands: Commands {
                 workspaceManager.showNamedSessionsModal = true
             }
 
+            Button("Enterprise Batch Pipeline Processor…") {
+                workspaceManager.showBatchPipelineModal = true
+            }
+
             Divider()
 
             Button("Create PDF from Images…") {
@@ -609,6 +613,26 @@ struct ToolsMenuCommands: Commands {
             }
             .disabled(workspaceManager.activeViewModel == nil)
 
+            Button("Smart PII Pattern Redaction (SSN / Cards / Emails)…") {
+                workspaceManager.activeViewModel?.showSmartPiiRedactionSheet = true
+            }
+            .disabled(workspaceManager.activeViewModel == nil)
+
+            Button("Cryptographic Digital Signature (X.509 / PKCS#12)…") {
+                workspaceManager.activeViewModel?.showDigitalSignatureSheet = true
+            }
+            .disabled(workspaceManager.activeViewModel == nil)
+
+            Button("Embedded File Attachments & Portfolio…") {
+                workspaceManager.activeViewModel?.showAttachmentsSheet = true
+            }
+            .disabled(workspaceManager.activeViewModel == nil)
+
+            Button("PDF/UA Accessibility, Preflight & Repair…") {
+                workspaceManager.activeViewModel?.showPreflightAuditSheet = true
+            }
+            .disabled(workspaceManager.activeViewModel == nil)
+
             Divider()
 
             Button("Enhance Scanned Document…") {
@@ -732,28 +756,8 @@ struct FindAndHelpCommands: Commands {
 
             Divider()
 
-            Button("Visit Cogify (cogify.me)") {
-                if let url = URL(string: "https://cogify.me") {
-                    NSWorkspace.shared.open(url)
-                }
-            }
-
-            Button("About EmDoc (cogify.me/emdoc)") {
-                if let url = URL(string: "https://cogify.me/emdoc") {
-                    NSWorkspace.shared.open(url)
-                }
-            }
-
-            Button("EmDoc Privacy Policy") {
-                if let url = URL(string: "https://cogify.me/emdoc/privacy") {
-                    NSWorkspace.shared.open(url)
-                }
-            }
-
-            Button("Terms of Service") {
-                if let url = URL(string: "https://cogify.me/terms") {
-                    NSWorkspace.shared.open(url)
-                }
+            Button("About EmDoc Enterprise…") {
+                workspaceManager.showAboutModal = true
             }
         }
     }

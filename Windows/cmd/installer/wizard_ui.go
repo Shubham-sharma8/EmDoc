@@ -324,7 +324,7 @@ const installerWizardHTML = `<!DOCTYPE html>
       </div>
 
       <div class="feature-grid">
-        <div class="feat-box"><strong>⚡ Compact ~17 MB Footprint</strong><span>Native compiled engine. Virtualized lazy canvas opens 500+ page documents in milliseconds.</span></div>
+        <div class="feat-box"><strong>⚡ Self-Contained ~48 MB Suite</strong><span>Includes 4-language Offline Neural OCR, 168 CJK/CID CMaps, Office (.docx/.xlsx/.pptx) exporters &amp; X.509 crypto.</span></div>
         <div class="feat-box"><strong>🖱 Windows Explorer Native</strong><span>Right-click any PDF or Image in File Explorer to Open, Compress, or Convert to Markdown.</span></div>
         <div class="feat-box"><strong>🌙 Smart Dark &amp; Split View</strong><span>Content-aware Night mode preserves photo colors, plus Dual-Pane Split View &amp; Pixel-Diff Compare.</span></div>
         <div class="feat-box"><strong>🔐 Verified Burn-In Security</strong><span>220 DPI burn-in blackout redaction, metadata sanitizer &amp; AES-256 password encryption.</span></div>
@@ -369,8 +369,8 @@ const installerWizardHTML = `<!DOCTYPE html>
 
       <div class="size-compare">
         <div style="display:flex;justify-content:space-between;font-size:11.5px;">
-          <strong style="color:#6ee7b7;">EmDoc 2.0 Complete Workstation</strong>
-          <span>~17 MB Disk Space</span>
+          <strong style="color:#6ee7b7;">EmDoc 2.0 Enterprise Suite (+ Neural OCR &amp; CMap Pack)</strong>
+          <span>~48 MB Disk Space</span>
         </div>
         <div class="bar-track"><div class="bar-fill-emdoc"></div></div>
 

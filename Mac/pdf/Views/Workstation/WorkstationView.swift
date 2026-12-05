@@ -87,6 +87,9 @@ public struct WorkstationView: View {
         .sheet(isPresented: $workspaceManager.showNamedSessionsModal) {
             NamedSessionsModalView(workspaceManager: workspaceManager, isPresented: $workspaceManager.showNamedSessionsModal)
         }
+        .sheet(isPresented: $workspaceManager.showBatchPipelineModal) {
+            BatchPipelineProcessorSheetView(isPresented: $workspaceManager.showBatchPipelineModal)
+        }
     }
 
     private var emptyWorkstationDropZone: some View {
@@ -308,6 +311,18 @@ public struct ActiveDocumentWorkspaceView: View {
         }
         .sheet(isPresented: $viewModel.showQrStampSheet) {
             QrCodeStampSheetView(viewModel: viewModel, isPresented: $viewModel.showQrStampSheet)
+        }
+        .sheet(isPresented: $viewModel.showSmartPiiRedactionSheet) {
+            SmartPiiRedactionSheetView(viewModel: viewModel, isPresented: $viewModel.showSmartPiiRedactionSheet)
+        }
+        .sheet(isPresented: $viewModel.showDigitalSignatureSheet) {
+            DigitalCertificateSignSheetView(viewModel: viewModel, isPresented: $viewModel.showDigitalSignatureSheet)
+        }
+        .sheet(isPresented: $viewModel.showAttachmentsSheet) {
+            EmbeddedAttachmentsSheetView(viewModel: viewModel, isPresented: $viewModel.showAttachmentsSheet)
+        }
+        .sheet(isPresented: $viewModel.showPreflightAuditSheet) {
+            EnterprisePreflightSheetView(viewModel: viewModel, isPresented: $viewModel.showPreflightAuditSheet)
         }
     }
 

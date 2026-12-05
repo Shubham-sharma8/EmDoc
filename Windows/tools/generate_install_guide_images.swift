@@ -109,10 +109,10 @@ savePNG(name: "step1-welcome-wizard.png") { _, w, h in
     drawText("• Merge, Split, N-Up, Booklet Imposition, Compare & AES-256 Security", x: cx + 20, y: 242, size: 12, color: NSColor(white: 0.85, alpha: 1))
 
     let cards = [
-        ("⚡ Instant ~17 MB Footprint", "Opens 500+ page PDFs in milliseconds."),
+        ("⚡ Self-Contained ~48 MB Suite", "Bundled 4-Lang Neural OCR + Office Export."),
         ("🖱 Explorer Right-Click Menu", "Open, Compress & Markdown from Explorer."),
-        ("◫ Dual-Pane Split & Diff", "Compare two PDFs visually pixel-by-pixel."),
-        ("🔐 Burn-In Redaction", "220 DPI verified redaction & sanitizer.")
+        ("✍ X.509 & PKCS#7 Signatures", "Sign & verify ECDSA-P256 / CMS digests."),
+        ("🔐 Smart PII & Burn-In Redact", "Auto-find SSN/Cards + 220 DPI burn-in.")
     ]
     for (i, c) in cards.enumerated() {
         let col = CGFloat(i % 2)
@@ -144,8 +144,8 @@ savePNG(name: "step2-folder-location.png") { _, w, h in
 
     let box = NSRect(x: cx, y: 250, width: 555, height: 150)
     fillRounded(box, radius: 11, color: NSColor(calibratedRed: 0.09, green: 0.12, blue: 0.19, alpha: 1), stroke: NSColor(white: 1, alpha: 0.1))
-    drawText("EmDoc 2.0 Complete Workstation", x: cx + 18, y: 270, size: 13, weight: .bold, color: NSColor(calibratedRed: 0.45, green: 0.94, blue: 0.72, alpha: 1))
-    drawText("~17 MB Disk Space", x: cx + 415, y: 270, size: 12, weight: .bold, color: NSColor(calibratedRed: 0.45, green: 0.94, blue: 0.72, alpha: 1))
+    drawText("EmDoc 2.0 Enterprise Suite (+ Neural OCR)", x: cx + 18, y: 270, size: 13, weight: .bold, color: NSColor(calibratedRed: 0.45, green: 0.94, blue: 0.72, alpha: 1))
+    drawText("~48 MB Disk Space", x: cx + 415, y: 270, size: 12, weight: .bold, color: NSColor(calibratedRed: 0.45, green: 0.94, blue: 0.72, alpha: 1))
     fillRounded(NSRect(x: cx + 18, y: 294, width: 518, height: 10), radius: 5, color: NSColor(white: 1, alpha: 0.08))
     fillRounded(NSRect(x: cx + 18, y: 294, width: 26, height: 10), radius: 5, color: .systemGreen)
 

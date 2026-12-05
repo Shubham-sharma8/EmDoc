@@ -126,7 +126,7 @@ public struct QrCodeStampSheetView: View {
     @ObservedObject public var viewModel: DocumentViewModel
     @Binding public var isPresented: Bool
 
-    @State private var payload: String = "https://cogify.me/emdoc"
+    @State private var payload: String = "DOC-VERIFY-SHA256"
     @State private var qrDimension: Double = 110
 
     public init(viewModel: DocumentViewModel, isPresented: Binding<Bool>) {

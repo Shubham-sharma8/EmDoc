@@ -136,7 +136,7 @@ func RegisterDefaultPdfHandler(exePath string, iconPath string) error {
 	_ = setRegString(registry.CURRENT_USER, progBase, "FriendlyTypeName", "EmDoc PDF Document")
 	_ = setRegString(registry.CURRENT_USER, progBase+`\DefaultIcon`, "", iconRef)
 	_ = setRegString(registry.CURRENT_USER, progBase+`\Application`, "ApplicationName", AppRegisteredName)
-	_ = setRegString(registry.CURRENT_USER, progBase+`\Application`, "ApplicationCompany", "Cogify")
+	_ = setRegString(registry.CURRENT_USER, progBase+`\Application`, "ApplicationCompany", "EmDoc Enterprise")
 	_ = setRegString(registry.CURRENT_USER, progBase+`\Application`, "ApplicationDescription", "Fast 100% Offline PDF Reader, Editor & Productivity Workstation")
 	_ = setRegString(registry.CURRENT_USER, progBase+`\Application`, "ApplicationIcon", iconRef)
 	_ = setRegString(registry.CURRENT_USER, progBase+`\shell\open`, "FriendlyAppName", AppRegisteredName)
@@ -284,7 +284,7 @@ func RegisterUninstaller(installDir, exePath, uninstallerPath, iconPath string, 
 	_ = setRegString(registry.CURRENT_USER, UninstallKeyRel, "InstallLocation", installDir)
 	_ = setRegString(registry.CURRENT_USER, UninstallKeyRel, "UninstallString", fmt.Sprintf(`"%s"`, uninstallerPath))
 	_ = setRegString(registry.CURRENT_USER, UninstallKeyRel, "QuietUninstallString", fmt.Sprintf(`"%s" --silent`, uninstallerPath))
-	_ = setRegString(registry.CURRENT_USER, UninstallKeyRel, "URLInfoAbout", "https://cogify.me/emdoc")
+	_ = setRegString(registry.CURRENT_USER, UninstallKeyRel, "URLInfoAbout", "https://github.com/Shubham-sharma8/EmDoc")
 	_ = setRegDWORD(registry.CURRENT_USER, UninstallKeyRel, "NoModify", 1)
 	_ = setRegDWORD(registry.CURRENT_USER, UninstallKeyRel, "NoRepair", 1)
 	if estimatedSizeKB > 0 {

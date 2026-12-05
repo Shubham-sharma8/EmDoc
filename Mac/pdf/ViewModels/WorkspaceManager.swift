@@ -51,6 +51,7 @@ public final class WorkspaceManager: ObservableObject {
     @Published public var showAboutModal: Bool = false
     @Published public var showCommandPalette: Bool = false
     @Published public var showNamedSessionsModal: Bool = false
+    @Published public var showBatchPipelineModal: Bool = false
     @Published public var recentlyClosedUrls: [URL] = []
 
     public var hasAnyUnsavedChanges: Bool {

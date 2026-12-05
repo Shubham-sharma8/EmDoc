@@ -674,43 +674,30 @@ public struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("Parent Company:")
+                    Text("Edition:")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.secondary)
                         .frame(width: 110, alignment: .leading)
-                    Link("Cogify (cogify.me)", destination: URL(string: "https://cogify.me")!)
+                    Text("EmDoc Enterprise PDF Workstation v2.0")
                         .font(.system(size: 11, weight: .semibold))
                 }
 
                 HStack {
-                    Text("About EmDoc:")
+                    Text("Network Policy:")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.secondary)
                         .frame(width: 110, alignment: .leading)
-                    Link("cogify.me/emdoc", destination: URL(string: "https://cogify.me/emdoc")!)
+                    Text("100% Air-Gapped On-Device (Sandbox Enforced)")
                         .font(.system(size: 11))
                 }
 
                 HStack {
-                    Text("Creator:")
+                    Text("License:")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.secondary)
                         .frame(width: 110, alignment: .leading)
-                    Text("Shubham Sharma (Delhi)")
+                    Text("MIT Permissive License")
                         .font(.system(size: 11, weight: .medium))
-                }
-
-                HStack(spacing: 8) {
-                    Text("Legal:")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.secondary)
-                        .frame(width: 110, alignment: .leading)
-                    Link("Privacy Policy", destination: URL(string: "https://cogify.me/emdoc/privacy")!)
-                        .font(.system(size: 11))
-                    Text("•")
-                        .foregroundColor(.secondary)
-                    Link("Terms of Service", destination: URL(string: "https://cogify.me/terms")!)
-                        .font(.system(size: 11))
                 }
             }
             .padding(.horizontal, 16)

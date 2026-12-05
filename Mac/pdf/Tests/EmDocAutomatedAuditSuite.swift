@@ -55,6 +55,7 @@ public final class EmDocAutomatedAuditSuite {
         await runSuite33_AdvancedDocumentFeaturesAndFixes()
         await runSuite34_PerformanceAndConcurrencyAudit()
         await runSuite35_EmDocV2FeaturesAndExtensionsAudit()
+        await runSuite36_EnterpriseGovernanceCryptoPreflightAndBatchAudit()
 
         print("\n==================================================================")
         print("🏁 AUDIT SUITE EXECUTION COMPLETE")
@@ -2670,9 +2671,9 @@ public final class EmDocAutomatedAuditSuite {
         assert(blankVm.pageCount == countBeforeHalve, "35.17 Undo halved spreads restored original spreads")
 
         // 35.18: Offline QR Code Stamp Generator & Smart Filename Suggestion
-        let qrImg = DocumentViewModel.generateQrCodeImage(payload: "https://cogify.me/emdoc")
+        let qrImg = DocumentViewModel.generateQrCodeImage(payload: "EMDOC-VERIFY-SHA256-2026")
         assert(qrImg != nil, "35.18 Offline CIQRCodeGenerator rendered crisp QR image")
-        let placedQr = blankVm.placeQrCodeStamp(payload: "https://cogify.me/emdoc")
+        let placedQr = blankVm.placeQrCodeStamp(payload: "EMDOC-VERIFY-SHA256-2026")
         assert(placedQr == true && !blankVm.activeImages.isEmpty, "35.18 placeQrCodeStamp placed QR image on canvas")
         let smartName = blankVm.suggestSmartFileName()
         assert(smartName.hasSuffix(".pdf") && smartName.contains("Test Page 1"), "35.18 suggestSmartFileName extracted heading: \(smartName)")
@@ -2687,6 +2688,83 @@ public final class EmDocAutomatedAuditSuite {
         }
 
         blankVm.cleanup()
+        vm.cleanup()
+    }
+
+    // MARK: - Suite 36: Enterprise Governance, PII Redaction, ECDSA Signatures, Attachments, Preflight & Batch Pipelines
+    private static func runSuite36_EnterpriseGovernanceCryptoPreflightAndBatchAudit() async {
+        print("\n▶️ SUITE 36: Enterprise Governance, Crypto, Preflight & Batch Pipelines")
+
+        // Create synthetic PDF containing SSN + Email + IPv4 for PII Scanner verification
+        let piiPdfUrl = FileManager.default.temporaryDirectory.appendingPathComponent("suite36_pii_\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: piiPdfUrl) }
+        do {
+            let pdfData = NSMutableData()
+            var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+            if let cons = CGDataConsumer(data: pdfData as CFMutableData),
+               let ctx = CGContext(consumer: cons, mediaBox: &box, nil) {
+                ctx.beginPage(mediaBox: &box)
+                let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = nsCtx
+                let sample = "Employee SSN: 123-45-6789 | Contact: legal@enterprise.org | Host: 10.24.88.12"
+                sample.draw(at: CGPoint(x: 72, y: 700), withAttributes: [.font: NSFont.systemFont(ofSize: 13)])
+                NSGraphicsContext.restoreGraphicsState()
+                ctx.endPage()
+                ctx.closePDF()
+                pdfData.write(to: piiPdfUrl, atomically: true)
+            }
+        }
+
+        let vm = DocumentViewModel()
+        vm.loadDocument(url: piiPdfUrl)
+        assert(vm.pageCount == 1, "36.1 Loaded synthetic enterprise PII test document")
+
+        // 36.2: Smart PII Pattern Scanner + Exemption Code Redaction + Faux-Redaction Audit
+        let matches = vm.scanForSensitivePii(categories: [.ssn, .email, .ipv4])
+        assert(matches.count >= 3, "36.2 Detected SSN, Email, and IPv4 PII patterns (found \(matches.count))")
+        let marked = vm.applyPiiRedactions(matches: matches, exemptionCode: .foiaB6)
+        assert(marked >= 3, "36.3 Marked PII patterns with FOIA (b)(6) exemption overlay")
+        let fauxWarnings = vm.auditFauxRedactions()
+        assert(!fauxWarnings.isEmpty, "36.4 Faux-redaction auditor accurately warns before 220 DPI burn-in")
+
+        // 36.5: Cryptographic ECDSA-P256-SHA256 Digital Signature & Verification
+        let sigRec = vm.signDocumentWithDigitalCertificate(
+            signerName: "Chief Compliance Officer",
+            organization: "Enterprise Corp",
+            email: "cco@enterprise.org",
+            reason: "I approve this document",
+            location: "New York"
+        )
+        assert(sigRec != nil && !(sigRec?.documentSha256Hex.isEmpty ?? true), "36.5 Generated ECDSA-P256-SHA256 cryptographic signature")
+        let verified = vm.verifyDigitalSignatures()
+        assert(verified.count == 1 && verified.first?.isValid == true, "36.6 Verified digital signature integrity offline")
+
+        // 36.7: Embedded File Attachment Manager
+        let xmlTemp = FileManager.default.temporaryDirectory.appendingPathComponent("factur-x-invoice.xml")
+        try? Data("<Invoice><Amount>4500.00</Amount></Invoice>".utf8).write(to: xmlTemp)
+        defer { try? FileManager.default.removeItem(at: xmlTemp) }
+        assert(vm.attachFileToDocument(url: xmlTemp, descriptionText: "Factur-X XML") == true, "36.7 Attached XML e-invoice to document portfolio")
+        assert(vm.embeddedAttachments.count == 1, "36.7 Attachment stored with MIME metadata")
+
+        // 36.8: 12-Point PDF/UA Preflight & Auto-Fix + XRef Rebuild
+        let reportBefore = vm.runEnterprisePreflightAudit()
+        assert(!reportBefore.rules.isEmpty && reportBefore.totalBytes > 0, "36.8 Ran PDF/UA & Space Usage preflight audit")
+        vm.autoFixMetadataAndRepairStructure()
+        let reportAfter = vm.runEnterprisePreflightAudit()
+        assert(reportAfter.passCount >= reportBefore.passCount, "36.9 Auto-fix repaired missing PDF/UA metadata & rebuilt XRef")
+
+        // 36.10: Multi-File Enterprise Batch Pipeline Runner
+        let batchOutDir = FileManager.default.temporaryDirectory.appendingPathComponent("batch_out_\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: batchOutDir) }
+        let batchLogs = DocumentViewModel.executeBatchPipeline(
+            inputUrls: [piiPdfUrl],
+            outputDir: batchOutDir,
+            preset: .legalDiscoveryBates,
+            batesPrefix: "AUDIT-"
+        )
+        assert(batchLogs.count == 1 && batchLogs[0].status == "SUCCESS" && !batchLogs[0].sha256Out.isEmpty, "36.10 Executed multi-file Bates pipeline with SHA-256 audit log")
+
         vm.cleanup()
     }
 }

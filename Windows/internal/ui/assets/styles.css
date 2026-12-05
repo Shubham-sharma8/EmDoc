@@ -656,7 +656,75 @@ body.presentation-mode .canvas-viewport {
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
-/* Clean Multi-Page Vector/Canvas Printing (Fixes UI Chrome Print Bug!) */
+.canvas-viewport.two-up-layout {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+.page-wrapper.grid-rulers-on::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(59, 130, 246, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(59, 130, 246, 0.14) 1px, transparent 1px);
+  background-size: 36px 36px;
+  border-top: 14px solid rgba(37, 99, 235, 0.18);
+  border-left: 14px solid rgba(37, 99, 235, 0.18);
+}
+
+.loupe-lens {
+  position: fixed;
+  width: 210px;
+  height: 210px;
+  border-radius: 50%;
+  border: 3px solid var(--accent);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  z-index: 880;
+  background: #ffffff;
+}
+
+.strength-meter {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg);
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.strength-meter > div {
+  height: 100%;
+  transition: width 0.18s ease, background 0.18s ease;
+}
+
+.modal-tabs {
+  display: flex;
+  gap: 4px;
+  background: var(--bg);
+  padding: 4px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+}
+.modal-tabs button {
+  flex: 1;
+  background: transparent;
+  border: none;
+  padding: 6px 10px;
+  border-radius: 5px;
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--muted);
+}
+.modal-tabs button.active {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+/* Clean Multi-Page Vector/Canvas Printing (Fixes UI Chrome Print Bug!) */ */
 @media print {
   .tabbar,
   .ws-toolbar,

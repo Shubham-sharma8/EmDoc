@@ -127,21 +127,13 @@ public struct WorkstationSidebarDrawerView: View {
 
                 Spacer()
 
-                Button(action: {
-                    if let url = URL(string: "https://cogify.me/emdoc") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "globe")
-                            .font(.system(size: 10))
-                        Text("cogify.me")
-                            .font(.system(size: 10, weight: .semibold))
-                    }
-                    .foregroundColor(.accentColor)
+                HStack(spacing: 4) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.system(size: 10))
+                    Text("Offline")
+                        .font(.system(size: 10, weight: .semibold))
                 }
-                .buttonStyle(.plain)
-                .help(Text(verbatim: "Visit cogify.me/emdoc"))
+                .foregroundColor(.green)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)

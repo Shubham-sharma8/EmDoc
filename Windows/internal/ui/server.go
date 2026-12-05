@@ -619,7 +619,7 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 	case "/qr-preview":
 		text := r.URL.Query().Get("text")
 		if strings.TrimSpace(text) == "" {
-			text = "https://cogify.me/emdoc"
+			text = "EMDOC-VERIFY-SHA256"
 		}
 		pngBytes, err := pdfengine.GenerateQRCodePNG(text, 240)
 		if err != nil {
@@ -736,10 +736,13 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 
 	case "/pdf/encrypt":
 		var req struct {
-			Path       string `json:"path"`
-			Password   string `json:"password"`
-			AllowPrint bool   `json:"allowPrint"`
-			AllowCopy  bool   `json:"allowCopy"`
+			Path          string `json:"path"`
+			Password      string `json:"password"`
+			OwnerPassword string `json:"ownerPassword"`
+			KeyBits       int    `json:"keyBits"`
+			AllowPrint    bool   `json:"allowPrint"`
+			AllowCopy     bool   `json:"allowCopy"`
+			AllowModify   bool   `json:"allowModify"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeErr(w, err)
@@ -751,7 +754,35 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true})
 			return
 		}
-		if err := pdfengine.EncryptAES256(req.Path, outPath, req.Password, req.Password, req.AllowPrint, req.AllowCopy); err != nil {
+		if err := pdfengine.EncryptPDFAdvanced(req.Path, outPath, req.Password, req.OwnerPassword, req.KeyBits, req.AllowPrint, req.AllowCopy, req.AllowModify); err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": outPath})
+
+	case "/pdf/generate-password":
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "password": pdfengine.GenerateStrongPassword(16)})
+
+	case "/pdf/change-password":
+		var req struct {
+			Path          string `json:"path"`
+			OldPassword   string `json:"oldPassword"`
+			NewPassword   string `json:"newPassword"`
+			OwnerPassword string `json:"ownerPassword"`
+			AllowPrint    bool   `json:"allowPrint"`
+			AllowCopy     bool   `json:"allowCopy"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		defName := strings.TrimSuffix(filepath.Base(req.Path), filepath.Ext(req.Path)) + "_UpdatedSecurity.pdf"
+		outPath, _ := winintegration.SaveFileDialog("Save PDF With Updated Password", defName, "pdf", nil)
+		if outPath == "" {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true})
+			return
+		}
+		if err := pdfengine.ChangePDFPassword(req.Path, outPath, req.OldPassword, req.NewPassword, req.OwnerPassword, req.AllowPrint, req.AllowCopy); err != nil {
 			writeErr(w, err)
 			return
 		}
@@ -794,6 +825,344 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": outPath})
+
+	case "/pdf/extract-images":
+		var req struct {
+			Path string `json:"path"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		baseDir := filepath.Dir(req.Path)
+		baseName := strings.TrimSuffix(filepath.Base(req.Path), filepath.Ext(req.Path))
+		outDir := filepath.Join(baseDir, baseName+"_Images")
+		if err := pdfengine.ExtractImages(req.Path, outDir); err != nil {
+			writeErr(w, err)
+			return
+		}
+		_ = winintegration.RevealInExplorer(outDir)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "outDir": outDir})
+
+	case "/pdf/header-footer":
+		var req struct {
+			Path       string   `json:"path"`
+			HeaderText string   `json:"headerText"`
+			FooterText string   `json:"footerText"`
+			FontSize   int      `json:"fontSize"`
+			Pages      []string `json:"pages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		tmpOut, err := os.CreateTemp("", "emdoc_hf_out_*.pdf")
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		outPath := tmpOut.Name()
+		tmpOut.Close()
+		s.mu.Lock()
+		s.stagedFiles = append(s.stagedFiles, outPath)
+		s.mu.Unlock()
+		if err := pdfengine.AddHeaderFooter(req.Path, outPath, req.HeaderText, req.FooterText, req.FontSize, req.Pages); err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "stagedPath": outPath})
+
+	case "/pdf/overlay":
+		var req struct {
+			BasePath string `json:"basePath"`
+			OnTop    bool   `json:"onTop"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		picked, err := winintegration.OpenFileDialog("Select Letterhead / Stamp PDF to Overlay", []string{"PDF Document (*.pdf)", "*.pdf"}, false)
+		if err != nil || len(picked) == 0 {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true})
+			return
+		}
+		tmpOut, err := os.CreateTemp("", "emdoc_ov_out_*.pdf")
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		outPath := tmpOut.Name()
+		tmpOut.Close()
+		s.mu.Lock()
+		s.stagedFiles = append(s.stagedFiles, outPath)
+		s.mu.Unlock()
+		if err := pdfengine.OverlayPDFs(req.BasePath, picked[0], outPath, req.OnTop); err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "stagedPath": outPath})
+
+	case "/pdf/attachments/list":
+		var req struct {
+			Path     string `json:"path"`
+			Password string `json:"password"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		items, err := pdfengine.ListAttachments(req.Path, req.Password)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "attachments": items})
+
+	case "/pdf/attachments/add":
+		var req struct {
+			Path        string `json:"path"`
+			AsPortfolio bool   `json:"asPortfolio"`
+			Password    string `json:"password"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		files, err := winintegration.OpenFileDialog("Select File(s) to Embed in PDF", []string{"All Files (*.*)", "*.*"}, true)
+		if err != nil || len(files) == 0 {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true})
+			return
+		}
+		tmpOut, err := os.CreateTemp("", "emdoc_att_*.pdf")
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		outPath := tmpOut.Name()
+		tmpOut.Close()
+		s.mu.Lock()
+		s.stagedFiles = append(s.stagedFiles, outPath)
+		s.mu.Unlock()
+		if err := pdfengine.AddAttachments(req.Path, outPath, files, req.AsPortfolio, req.Password); err != nil {
+			writeErr(w, err)
+			return
+		}
+		items, _ := pdfengine.ListAttachments(outPath, req.Password)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "stagedPath": outPath, "attachments": items})
+
+	case "/pdf/attachments/extract":
+		var req struct {
+			Path      string   `json:"path"`
+			FileNames []string `json:"fileNames"`
+			Password  string   `json:"password"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		baseDir := filepath.Dir(req.Path)
+		baseName := strings.TrimSuffix(filepath.Base(req.Path), filepath.Ext(req.Path))
+		outDir := filepath.Join(baseDir, baseName+"_ExtractedAttachments")
+		if err := pdfengine.ExtractAttachments(req.Path, outDir, req.FileNames, req.Password); err != nil {
+			writeErr(w, err)
+			return
+		}
+		_ = winintegration.RevealInExplorer(outDir)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "outDir": outDir})
+
+	case "/pdf/attachments/remove":
+		var req struct {
+			Path      string   `json:"path"`
+			FileNames []string `json:"fileNames"`
+			Password  string   `json:"password"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		tmpOut, err := os.CreateTemp("", "emdoc_rmatt_*.pdf")
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		outPath := tmpOut.Name()
+		tmpOut.Close()
+		s.mu.Lock()
+		s.stagedFiles = append(s.stagedFiles, outPath)
+		s.mu.Unlock()
+		if err := pdfengine.RemoveAttachments(req.Path, outPath, req.FileNames, req.Password); err != nil {
+			writeErr(w, err)
+			return
+		}
+		items, _ := pdfengine.ListAttachments(outPath, req.Password)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "stagedPath": outPath, "attachments": items})
+
+	case "/pdf/sign-digital":
+		var req struct {
+			Path         string `json:"path"`
+			SignerName   string `json:"signerName"`
+			Organization string `json:"organization"`
+			Email        string `json:"email"`
+			Reason       string `json:"reason"`
+			Location     string `json:"location"`
+			VisibleSeal  bool   `json:"visibleSeal"`
+			PageNum      int    `json:"pageNum"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		defName := strings.TrimSuffix(filepath.Base(req.Path), filepath.Ext(req.Path)) + "_Signed.pdf"
+		outPath, _ := winintegration.SaveFileDialog("Save Digitally Signed PDF", defName, "pdf", nil)
+		if outPath == "" {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true})
+			return
+		}
+		rec, err := pdfengine.SignPDFCryptographically(
+			req.Path, outPath, filepath.Join(AppDataDir(), "keys"),
+			req.SignerName, req.Organization, req.Email, req.Reason, req.Location,
+			req.VisibleSeal, req.PageNum,
+		)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": outPath, "record": rec})
+
+	case "/pdf/verify-signatures":
+		var req struct {
+			Path     string `json:"path"`
+			Password string `json:"password"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		sigs, err := pdfengine.VerifyPDFSignatures(req.Path, req.Password)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "signatures": sigs})
+
+	case "/pdf/preflight":
+		var req struct {
+			Path               string `json:"path"`
+			NonEmptyTextPages  int    `json:"nonEmptyTextPages"`
+			BookmarkCount      int    `json:"bookmarkCount"`
+			UnburnedRedactions int    `json:"unburnedRedactions"`
+			Password           string `json:"password"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		rep, err := pdfengine.RunPreflightAudit(req.Path, req.NonEmptyTextPages, req.BookmarkCount, req.UnburnedRedactions, req.Password)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "report": rep})
+
+	case "/pdf/repair":
+		var req struct {
+			Path  string `json:"path"`
+			Title string `json:"title"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		tmpOut, err := os.CreateTemp("", "emdoc_repaired_*.pdf")
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		outPath := tmpOut.Name()
+		tmpOut.Close()
+		s.mu.Lock()
+		s.stagedFiles = append(s.stagedFiles, outPath)
+		s.mu.Unlock()
+		if err := pdfengine.RepairAndOptimizePDF(req.Path, outPath, req.Title); err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "stagedPath": outPath})
+
+	case "/export/office":
+		var req struct {
+			Format    string   `json:"format"` // docx, xlsx, pptx, rtf, html, csv, txt, md
+			Title     string   `json:"title"`
+			PageTexts []string `json:"pageTexts"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		base := strings.TrimSuffix(req.Title, filepath.Ext(req.Title))
+		if base == "" {
+			base = "Document"
+		}
+		ext := strings.ToLower(req.Format)
+		labelMap := map[string]string{
+			"docx": "Word Document (*.docx)",
+			"xlsx": "Excel Workbook (*.xlsx)",
+			"pptx": "PowerPoint Presentation (*.pptx)",
+			"rtf":  "Rich Text Format (*.rtf)",
+			"html": "Web Page (*.html)",
+			"csv":  "CSV Spreadsheet (*.csv)",
+			"txt":  "Plain Text (*.txt)",
+			"md":   "Markdown Document (*.md)",
+		}
+		lbl := labelMap[ext]
+		if lbl == "" {
+			ext = "docx"
+			lbl = labelMap["docx"]
+		}
+		outPath, err := winintegration.SaveFileDialog("Export Document", base+"."+ext, ext, []string{lbl, "*." + ext})
+		if err != nil || outPath == "" {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true})
+			return
+		}
+		var expErr error
+		switch ext {
+		case "docx":
+			expErr = pdfengine.ExportToDocx(req.Title, req.PageTexts, outPath)
+		case "xlsx":
+			expErr = pdfengine.ExportToXlsx(req.PageTexts, outPath)
+		case "pptx":
+			expErr = pdfengine.ExportToPptx(req.Title, req.PageTexts, outPath)
+		case "rtf":
+			expErr = pdfengine.ExportToRtf(req.Title, req.PageTexts, outPath)
+		case "html":
+			expErr = pdfengine.ExportToHtml(req.Title, req.PageTexts, outPath)
+		case "csv":
+			var lines []string
+			for pIdx, pg := range req.PageTexts {
+				for _, ln := range strings.Split(pg, "\n") {
+					if strings.TrimSpace(ln) != "" {
+						lines = append(lines, fmt.Sprintf("%d,\"%s\"", pIdx+1, strings.ReplaceAll(strings.TrimSpace(ln), "\"", "\"\"")))
+					}
+				}
+			}
+			expErr = os.WriteFile(outPath, []byte("Page,Content\n"+strings.Join(lines, "\n")), 0644)
+		case "txt":
+			expErr = os.WriteFile(outPath, []byte(strings.Join(req.PageTexts, "\n\n--- Page Break ---\n\n")), 0644)
+		default:
+			var md []string
+			md = append(md, "# "+req.Title)
+			for i, pg := range req.PageTexts {
+				md = append(md, fmt.Sprintf("---\n*Page %d*\n\n%s", i+1, pdfengine.DehyphenateAndUnwrapText(pg)))
+			}
+			expErr = os.WriteFile(outPath, []byte(strings.Join(md, "\n\n")), 0644)
+		}
+		if expErr != nil {
+			writeErr(w, expErr)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": outPath})
+
+	case "/pdf/batch-pipeline":
+		var req struct {
+			Files         []string `json:"files"`
+			Preset        string   `json:"preset"`
+			WatermarkText string   `json:"watermarkText"`
+			BatesPrefix   string   `json:"batesPrefix"`
+			Password      string   `json:"password"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, err)
+			return
+		}
+		if len(req.Files) == 0 {
+			picked, errP := winintegration.OpenFileDialog("Select PDFs for Enterprise Batch Pipeline", []string{"PDF Documents (*.pdf)", "*.pdf"}, true)
+			if errP != nil || len(picked) == 0 {
+				writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true})
+				return
+			}
+			req.Files = picked
+		}
+		outDir := filepath.Join(filepath.Dir(req.Files[0]), "EmDoc_Batch_Output_"+time.Now().Format("20060102_150405"))
+		rows, err := pdfengine.RunBatchPipeline(req.Files, outDir, req.Preset, req.WatermarkText, req.BatesPrefix, req.Password)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		_ = winintegration.RevealInExplorer(outDir)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "outDir": outDir, "results": rows})
 
 	default:
 		http.NotFound(w, r)

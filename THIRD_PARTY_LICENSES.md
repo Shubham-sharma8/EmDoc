@@ -25,5 +25,8 @@ EmDoc Enterprise PDF Workstation v2.0 uses **exclusively permissive open-source 
 | `github.com/tc-hib/winres` | `v0.3.1` | `0BSD` | Build-time Windows PE `.ico`, Manifest & VersionInfo generator |
 | `golang.org/x/sys` | `v0.49.0` | `BSD-3-Clause` | Native Win32 Registry & Shell syscalls |
 | `golang.org/x/image` / `golang.org/x/crypto` / `golang.org/x/text` | Go Standard Ext | `BSD-3-Clause` | Image & text codecs |
-| `pdfjs-dist` (Mozilla PDF.js) | `3.11.174` | `Apache-2.0` | Offline embedded PDF canvas & text-layer renderer |
+| `pdfjs-dist` (Mozilla PDF.js + 168 CJK/CID CMaps + Standard 14 Fonts) | `3.11.174` | `Apache-2.0` | Offline embedded PDF canvas, CJK/Unicode font & text-layer renderer |
 | `pdf-lib` | `1.17.1` | `MIT` | Offline embedded PDF annotation, AcroForm & page mutation engine |
+| `tesseract.js` & `tesseract.js-core` (SIMD WASM) | `5.1.1` | `Apache-2.0` | 100% offline WebAssembly LSTM Optical Character Recognition engine |
+| `tesseract-ocr/tessdata` (`eng`, `deu`, `fra`, `spa`, `osd`) | `4.1.0` | `Apache-2.0` | Bundled offline multi-language neural OCR trained models |
+| `jszip` | `3.10.1` | `MIT` | Offline multi-page PNG archive & package bundler |

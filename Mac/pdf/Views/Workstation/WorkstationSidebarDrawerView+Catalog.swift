@@ -339,6 +339,46 @@ extension WorkstationSidebarDrawerView {
                 category: "Convert"
             ) {
                 viewModel.presentSaveFlattenedPanel()
+            },
+            WorkstationToolDef(
+                id: "smart_pii_redact",
+                title: "Smart PII pattern redact",
+                subtitle: "Auto-find SSN, cards, emails & apply FOIA/GDPR codes",
+                icon: "eye.trianglebadge.exclamationmark.fill",
+                color: .pink,
+                category: "Security"
+            ) {
+                viewModel.showSmartPiiRedactionSheet = true
+            },
+            WorkstationToolDef(
+                id: "digital_cert_sign",
+                title: "Digital ID / PKCS#12 sign",
+                subtitle: "Cryptographic X.509 / ECDSA signature & verification",
+                icon: "checkmark.seal.text.page.fill",
+                color: .blue,
+                category: "Sign"
+            ) {
+                viewModel.showDigitalSignatureSheet = true
+            },
+            WorkstationToolDef(
+                id: "embedded_attachments",
+                title: "Attachments & portfolio",
+                subtitle: "Embed or extract XML e-invoices, spreadsheets & files",
+                icon: "paperclip.circle.fill",
+                color: .indigo,
+                category: "Organize"
+            ) {
+                viewModel.showAttachmentsSheet = true
+            },
+            WorkstationToolDef(
+                id: "preflight_a11y",
+                title: "PDF/UA preflight & repair",
+                subtitle: "12-point accessibility check, space audit & XRef repair",
+                icon: "checklist.checked",
+                color: .teal,
+                category: "Security"
+            ) {
+                viewModel.showPreflightAuditSheet = true
             }
         ]
     }

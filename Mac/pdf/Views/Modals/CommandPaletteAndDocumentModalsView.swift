@@ -283,6 +283,21 @@ public struct CommandPaletteModalView: View {
             },
             CommandPaletteItem(id: "v2.unlock_forms", title: "Unlock Read-Only Form Fields", subtitle: "Make locked/read-only AcroForm widgets editable", category: "Tools", icon: "lock.open.fill", shortcut: "") {
                 _ = vm?.unlockReadOnlyFormFields()
+            },
+            CommandPaletteItem(id: "ent.pii_redact", title: "Smart PII Pattern Redaction (SSN / Cards / Emails)…", subtitle: "Auto-detect sensitive PII & stamp FOIA/GDPR/HIPAA exemption codes", category: "Security", icon: "eye.trianglebadge.exclamationmark.fill", shortcut: "") {
+                vm?.showSmartPiiRedactionSheet = true
+            },
+            CommandPaletteItem(id: "ent.digital_sign", title: "Cryptographic Digital Signature (X.509 / PKCS#12)…", subtitle: "Sign PDF with ECDSA-P256 / PKCS#12 identity or verify signatures", category: "Security", icon: "checkmark.seal.text.page.fill", shortcut: "") {
+                vm?.showDigitalSignatureSheet = true
+            },
+            CommandPaletteItem(id: "ent.attachments", title: "Embedded File Attachments & Portfolio…", subtitle: "Attach or extract XML e-invoices (Factur-X), spreadsheets & files", category: "File", icon: "paperclip.circle.fill", shortcut: "") {
+                vm?.showAttachmentsSheet = true
+            },
+            CommandPaletteItem(id: "ent.preflight", title: "PDF/UA Accessibility, Preflight & XRef Repair…", subtitle: "Run 12-point compliance audit, byte breakdown & rebuild XRef", category: "Tools", icon: "checklist.checked", shortcut: "") {
+                vm?.showPreflightAuditSheet = true
+            },
+            CommandPaletteItem(id: "ent.batch_pipeline", title: "Enterprise Batch Pipeline Processor…", subtitle: "Run automated multi-file Bates, Watermark, Archive or Markdown workflows", category: "Tools", icon: "gearshape.2.fill", shortcut: "") {
+                workspaceManager.showBatchPipelineModal = true
             }
         ]
     }

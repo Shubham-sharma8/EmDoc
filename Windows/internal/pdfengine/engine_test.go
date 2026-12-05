@@ -89,18 +89,85 @@ func TestPDFEngineFullPipeline(t *testing.T) {
 		t.Fatalf("AddBatesStamp failed: %v", err)
 	}
 	qrOut := filepath.Join(tmp, "qr.pdf")
-	if err := AddQRCodeStamp(pdfA, qrOut, "https://cogify.me/emdoc", "br", 220, []string{"1"}); err != nil {
+	if err := AddQRCodeStamp(pdfA, qrOut, "EMDOC-VERIFY-SHA256-2026", "br", 220, []string{"1"}); err != nil {
 		t.Fatalf("AddQRCodeStamp failed: %v", err)
 	}
 
-	// Encrypt AES-256 & Decrypt
+	// Encrypt AES-256, Change Password & Decrypt
 	encOut := filepath.Join(tmp, "encrypted.pdf")
 	if err := EncryptAES256(pdfA, encOut, "SecretPass2026!", "", true, false); err != nil {
 		t.Fatalf("EncryptAES256 failed: %v", err)
 	}
+	changedOut := filepath.Join(tmp, "changed_pw.pdf")
+	if err := ChangePDFPassword(encOut, changedOut, "SecretPass2026!", "NewCorpPass2026!", "", true, true); err != nil {
+		t.Fatalf("ChangePDFPassword failed: %v", err)
+	}
 	decOut := filepath.Join(tmp, "decrypted.pdf")
-	if err := DecryptPDF(encOut, decOut, "SecretPass2026!"); err != nil {
+	if err := DecryptPDF(changedOut, decOut, "NewCorpPass2026!"); err != nil {
 		t.Fatalf("DecryptPDF failed: %v", err)
+	}
+
+	// Cryptographic ECDSA-P256-SHA256 Digital Signature & Verification
+	signedOut := filepath.Join(tmp, "signed.pdf")
+	rec, err := SignPDFCryptographically(pdfA, signedOut, filepath.Join(tmp, "keys"), "Chief Legal Officer", "Enterprise Corp", "clo@enterprise.org", "Approved", "New York", true, 1)
+	if err != nil || rec == nil {
+		t.Fatalf("SignPDFCryptographically failed: %v", err)
+	}
+	sigs, err := VerifyPDFSignatures(signedOut, "")
+	if err != nil || len(sigs) == 0 || !sigs[0].IsValid {
+		t.Fatalf("VerifyPDFSignatures failed: sigs=%+v, err=%v", sigs, err)
+	}
+
+	// Embedded File Attachments (/EmbeddedFiles)
+	xmlInvoice := filepath.Join(tmp, "factur-x.xml")
+	_ = os.WriteFile(xmlInvoice, []byte("<Invoice><Total>9500.00</Total></Invoice>"), 0644)
+	attPdf := filepath.Join(tmp, "with_attachment.pdf")
+	if err := AddAttachments(pdfA, attPdf, []string{xmlInvoice}, false, ""); err != nil {
+		t.Fatalf("AddAttachments failed: %v", err)
+	}
+	attList, err := ListAttachments(attPdf, "")
+	if err != nil || len(attList) != 1 {
+		t.Fatalf("ListAttachments expected 1 item, got %+v, err=%v", attList, err)
+	}
+
+	// Native Office Open XML Exporters (.docx, .xlsx, .pptx, .rtf, .html)
+	samplePages := []string{"Quarterly Revenue   $1,250,000\nOperating Margin   34.2%", "Second Page Executive Summary"}
+	for _, tc := range []struct {
+		ext string
+		fn  func(string) error
+	}{
+		{"docx", func(p string) error { return ExportToDocx("Audit Report", samplePages, p) }},
+		{"xlsx", func(p string) error { return ExportToXlsx(samplePages, p) }},
+		{"pptx", func(p string) error { return ExportToPptx("Audit Report", samplePages, p) }},
+		{"rtf", func(p string) error { return ExportToRtf("Audit Report", samplePages, p) }},
+		{"html", func(p string) error { return ExportToHtml("Audit Report", samplePages, p) }},
+	} {
+		outP := filepath.Join(tmp, "export."+tc.ext)
+		if err := tc.fn(outP); err != nil {
+			t.Fatalf("export %s failed: %v", tc.ext, err)
+		}
+		if st, errSt := os.Stat(outP); errSt != nil || st.Size() < 64 {
+			t.Fatalf("export %s produced invalid file", tc.ext)
+		}
+	}
+
+	// Header & Footer + Preflight + Repair + Multi-File Batch Pipeline
+	hfOut := filepath.Join(tmp, "header_footer.pdf")
+	if err := AddHeaderFooter(pdfA, hfOut, "INTERNAL AUDIT", "Page %p", 9, nil); err != nil {
+		t.Fatalf("AddHeaderFooter failed: %v", err)
+	}
+	rep, err := RunPreflightAudit(attPdf, 4, 2, 0, "")
+	if err != nil || rep.PageCount != 4 || rep.AttachmentCount != 1 {
+		t.Fatalf("RunPreflightAudit unexpected: %+v, err=%v", rep, err)
+	}
+	repairedOut := filepath.Join(tmp, "repaired.pdf")
+	if err := RepairAndOptimizePDF(pdfA, repairedOut, "Repaired Audit PDF"); err != nil {
+		t.Fatalf("RepairAndOptimizePDF failed: %v", err)
+	}
+	batchDir := filepath.Join(tmp, "batch_out")
+	batchRes, err := RunBatchPipeline([]string{pdfA, pdfB}, batchDir, "bates", "", "DISC-", "")
+	if err != nil || len(batchRes) != 2 || batchRes[0].Status != "SUCCESS" {
+		t.Fatalf("RunBatchPipeline failed: %+v, err=%v", batchRes, err)
 	}
 
 	// Split

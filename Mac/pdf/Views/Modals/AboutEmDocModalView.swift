@@ -78,36 +78,36 @@ public struct AboutEmDocModalView: View {
                     .background(Color.green.opacity(0.08))
                     .cornerRadius(8)
 
-                    // Publisher & Creator Information
+                    // Enterprise Compliance & Architecture Information
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("PUBLISHER & CREATOR")
+                        Text("ENTERPRISE SPECIFICATION")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundColor(.secondary)
 
                         HStack {
-                            Text("Parent Company:")
+                            Text("Edition:")
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundColor(.secondary)
                                 .frame(width: 110, alignment: .leading)
-                            Link("Cogify (cogify.me)", destination: URL(string: "https://cogify.me")!)
+                            Text("EmDoc Enterprise PDF Workstation v2.0")
                                 .font(.system(size: 11, weight: .semibold))
                         }
 
                         HStack {
-                            Text("About EmDoc:")
+                            Text("Security Posture:")
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundColor(.secondary)
                                 .frame(width: 110, alignment: .leading)
-                            Link("cogify.me/emdoc", destination: URL(string: "https://cogify.me/emdoc")!)
+                            Text("100% Air-Gapped • App Sandbox • Zero Network Entitlements")
                                 .font(.system(size: 11))
                         }
 
                         HStack {
-                            Text("Creator & Architect:")
+                            Text("Standards:")
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundColor(.secondary)
                                 .frame(width: 110, alignment: .leading)
-                            Text("Shubham Sharma (Delhi)")
+                            Text("ISO 32000 PDF • FIPS AES-256 • X.509 / PKCS#7 • PDF/UA")
                                 .font(.system(size: 11, weight: .medium))
                         }
 
@@ -116,24 +116,16 @@ public struct AboutEmDocModalView: View {
                                 .font(.system(size: 11, weight: .medium))
                             .foregroundColor(.secondary)
                                 .frame(width: 110, alignment: .leading)
-                            Text("macOS (Universal Apple Silicon & Intel) • EmDoc 2.0")
+                            Text("macOS (Universal Apple Silicon & Intel) & Windows 10/11")
                                 .font(.system(size: 11))
                         }
 
-                        HStack(spacing: 12) {
-                            Text("Legal & Policies:")
+                        HStack {
+                            Text("Licensing:")
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundColor(.secondary)
                                 .frame(width: 110, alignment: .leading)
-                            Link("Privacy Policy", destination: URL(string: "https://cogify.me/emdoc/privacy")!)
-                                .font(.system(size: 11))
-                            Text("•")
-                                .foregroundColor(.secondary)
-                            Link("Terms", destination: URL(string: "https://cogify.me/terms")!)
-                                .font(.system(size: 11))
-                            Text("•")
-                                .foregroundColor(.secondary)
-                            Link("Company Privacy", destination: URL(string: "https://cogify.me/privacy")!)
+                            Text("MIT Permissive License (Zero Copyleft / GPL)")
                                 .font(.system(size: 11))
                         }
                     }
@@ -147,20 +139,7 @@ public struct AboutEmDocModalView: View {
                         }) {
                             HStack(spacing: 6) {
                                 Image(systemName: "book.pages.fill")
-                                Text("User Guide (PDF)")
-                            }
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-
-                        Button(action: {
-                            if let url = URL(string: "https://cogify.me/emdoc") {
-                                NSWorkspace.shared.open(url)
-                            }
-                        }) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "globe")
-                                Text("cogify.me/emdoc")
+                                Text("Open Enterprise User Manual (PDF)")
                             }
                         }
                         .buttonStyle(.bordered)
@@ -174,7 +153,7 @@ public struct AboutEmDocModalView: View {
 
             // Footer
             HStack {
-                Text("© 2026 Cogify. All rights reserved.")
+                Text("© 2026 EmDoc Enterprise Project. All rights reserved.")
                     .font(.system(size: 10))
                     .foregroundColor(.secondary)
 

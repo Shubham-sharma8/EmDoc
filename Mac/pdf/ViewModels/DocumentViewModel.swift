@@ -809,6 +809,15 @@ public final class DocumentViewModel: ObservableObject {
     @Published public var showWhatsNewV2Sheet: Bool = false
     @Published public var showLayoutImpositionSheet: Bool = false
     @Published public var showQrStampSheet: Bool = false
+    @Published public var showSmartPiiRedactionSheet: Bool = false
+    @Published public var showDigitalSignatureSheet: Bool = false
+    @Published public var showAttachmentsSheet: Bool = false
+    @Published public var showPreflightAuditSheet: Bool = false
+    @Published public var showAlignmentGrid: Bool = false
+    @Published public var showPageRulers: Bool = false
+    @Published public var isLoupeActive: Bool = false
+    @Published public var embeddedAttachments: [EnterpriseAttachmentItem] = []
+    @Published public var digitalSignatureRecords: [EnterpriseSignatureRecord] = []
     @Published public var canvasViewportSize: CGSize = CGSize(width: 900, height: 700)
     @Published public var showCoverPageInTwoUp: Bool = false
     @Published public var thumbnailScale: Double = 1.0

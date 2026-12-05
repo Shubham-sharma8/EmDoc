@@ -41,13 +41,74 @@
     recentlyClosedPaths: [],
     isHomeActive: true,
     isSplitView: false,
+    isTwoUpView: false,
+    isGridRulersOn: false,
+    isLoupeOn: false,
+    autoScrollTimer: null,
     isPresentationMode: false,
     isSpacePanning: false,
     isSpeaking: false,
+    commentFilter: "all",
     pageObserver: null,
     searchState: { matches: [], currentIdx: 0, matchCase: false, wholeWord: false, regex: false, accentInsensitive: true },
     measureScale: { unit: "in", ratio: 1.0 }, // pt -> unit * ratio
   };
+
+  function openPdfJsDoc(uint8Bytes, password) {
+    const opts = {
+      data: uint8Bytes.slice(),
+      cMapUrl: "/vendor/cmaps/",
+      cMapPacked: true,
+      standardFontDataUrl: "/vendor/standard_fonts/",
+    };
+    if (password) opts.password = password;
+    return pdfjsLib.getDocument(opts).promise;
+  }
+
+  function promptPasswordModal(fileName, retryMsg = "") {
+    return new Promise((resolve) => {
+      showModal(
+        "Unlock Password-Protected PDF",
+        `
+        <p style="font-size:12px;color:var(--muted);"><strong>${escapeHtml(fileName)}</strong> is encrypted. Enter the User or Owner password to open locally:</p>
+        ${retryMsg ? `<p style="font-size:11.5px;color:var(--danger);font-weight:600;">${escapeHtml(retryMsg)}</p>` : ""}
+        <div class="field-row">
+          <label>Document Password:</label>
+          <div style="display:flex;gap:6px;">
+            <input type="password" id="unlock-pw-input" placeholder="Enter password…" style="flex:1;" />
+            <button class="pill-btn" id="unlock-pw-toggle" type="button">Show</button>
+          </div>
+        </div>
+        `,
+        [
+          { label: "Cancel", onClick: (c) => { c(); resolve(null); } },
+          {
+            label: "Unlock PDF",
+            primary: true,
+            onClick: (c) => {
+              const v = document.getElementById("unlock-pw-input").value;
+              c();
+              resolve(v || null);
+            },
+          },
+        ]
+      );
+      setTimeout(() => {
+        const inp = document.getElementById("unlock-pw-input");
+        const tog = document.getElementById("unlock-pw-toggle");
+        if (inp) {
+          inp.focus();
+          inp.onkeydown = (e) => { if (e.key === "Enter") { const v = inp.value; closeModal(); resolve(v || null); } };
+        }
+        if (tog && inp) {
+          tog.onclick = () => {
+            inp.type = inp.type === "password" ? "text" : "password";
+            tog.textContent = inp.type === "password" ? "Show" : "Hide";
+          };
+        }
+      }, 30);
+    });
+  }
 
   let toastTimer = null;
   function showToast(msg) {
@@ -164,8 +225,10 @@
 
   function renderHomeTools() {
     const grid = document.getElementById("home-tools-grid");
+    if (!grid) return;
+    const q = (document.getElementById("home-tool-filter")?.value || "").trim().toLowerCase();
     grid.innerHTML = "";
-    HOME_TOOLS.forEach((tool) => {
+    HOME_TOOLS.filter((tl) => !q || tl.title.toLowerCase().includes(q) || tl.desc.toLowerCase().includes(q)).forEach((tool) => {
       const card = document.createElement("div");
       card.className = "tool-card";
       card.innerHTML = `<strong>${tool.title}</strong><span>${tool.desc}</span>`;
@@ -310,13 +373,22 @@
   }
 
   async function loadTabFromBytes(filePath, title, uint8Bytes, modTimeUnix) {
-    let pdfJsDoc;
+    let pdfJsDoc = null;
+    let usedPassword = "";
     try {
-      pdfJsDoc = await pdfjsLib.getDocument({ data: uint8Bytes.slice() }).promise;
+      pdfJsDoc = await openPdfJsDoc(uint8Bytes, "");
     } catch (err) {
-      const pw = prompt("This PDF is password protected. Enter password to unlock:");
-      if (!pw) return;
-      pdfJsDoc = await pdfjsLib.getDocument({ data: uint8Bytes.slice(), password: pw }).promise;
+      let errHint = "";
+      while (!pdfJsDoc) {
+        const pw = await promptPasswordModal(title, errHint);
+        if (!pw) return;
+        try {
+          pdfJsDoc = await openPdfJsDoc(uint8Bytes, pw);
+          usedPassword = pw;
+        } catch (_) {
+          errHint = "Incorrect password. Please try again.";
+        }
+      }
     }
 
     // Restore per-file session if enabled
@@ -345,10 +417,18 @@
       zoom: initZoom,
       filter: initFilter,
       mode: "view",
-      tool: "pointer", // pointer, highlight, note, text, pen, rect, signature, stamp, redact
+      tool: "pointer",
       color: "#facc15",
-      strokeWidth: 3,
+      strokeWidth: 2.5,
+      opacity: 0.9,
+      fontFamily: "Helvetica",
+      fontSize: 13,
+      fontBold: false,
+      fontItalic: false,
       stampLabel: "APPROVED",
+      exemptionCode: "[REDACTED]",
+      password: usedPassword,
+      selectedAnnId: null,
       isModified: false,
       isUnsavedNew: !filePath,
       modTimeUnix: modTimeUnix || 0,
@@ -445,7 +525,7 @@
     t.measurements = prev.measurements;
     if (prev.bytesSnap) {
       t.bytes = prev.bytesSnap;
-      t.pdfJsDoc = await pdfjsLib.getDocument({ data: t.bytes.slice() }).promise;
+      t.pdfJsDoc = await openPdfJsDoc(t.bytes, t.password);
       t.pageCount = t.pdfJsDoc.numPages;
       t.currentPage = Math.min(t.currentPage, t.pageCount - 1);
       extractAllPageTexts(t);
@@ -473,7 +553,7 @@
     t.measurements = next.measurements;
     if (next.bytesSnap) {
       t.bytes = next.bytesSnap;
-      t.pdfJsDoc = await pdfjsLib.getDocument({ data: t.bytes.slice() }).promise;
+      t.pdfJsDoc = await openPdfJsDoc(t.bytes, t.password);
       t.pageCount = t.pdfJsDoc.numPages;
       t.currentPage = Math.min(t.currentPage, t.pageCount - 1);
       extractAllPageTexts(t);
@@ -499,12 +579,26 @@
     return res.path;
   }
 
-  // Bake all annotations, text boxes, stamps, signatures & redactions into standard PDF bytes via PDF-Lib
+  // Bake all annotations, in-place text edits, shapes, comments, stamps, signatures, OCR layers & redactions into standard PDF bytes via PDF-Lib
   async function compileEditedPdfBytes(tab) {
     const pdfDoc = await PDFLib.PDFDocument.load(tab.bytes, { ignoreEncryption: true });
     const helv = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
     const helvBold = await pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+    const helvItalic = await pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaOblique);
+    const times = await pdfDoc.embedFont(PDFLib.StandardFonts.TimesRoman);
+    const timesBold = await pdfDoc.embedFont(PDFLib.StandardFonts.TimesRomanBold);
+    const courier = await pdfDoc.embedFont(PDFLib.StandardFonts.Courier);
+    const courierBold = await pdfDoc.embedFont(PDFLib.StandardFonts.CourierBold);
     const pages = pdfDoc.getPages();
+
+    function pickFont(fam, bold, italic) {
+      const f = (fam || "Helvetica").toLowerCase();
+      if (f.includes("times")) return bold ? timesBold : times;
+      if (f.includes("courier")) return bold ? courierBold : courier;
+      if (bold) return helvBold;
+      if (italic) return helvItalic;
+      return helv;
+    }
 
     function hexToRgb(hex) {
       const clean = (hex || "#eab308").replace("#", "");
@@ -516,34 +610,84 @@
       const page = pages[ann.pageIndex];
       if (!page) continue;
       const { width: pw, height: ph } = page.getSize();
-      // ann coordinates are normalized 0..1 from top-left! Convert to PDF bottom-left space:
-      const x = ann.x * pw;
+      const x = (ann.x || 0) * pw;
       const w = (ann.w || 0.15) * pw;
       const h = (ann.h || 0.04) * ph;
-      const y = ph - ann.y * ph - h;
+      const y = ph - (ann.y || 0) * ph - h;
       const rgb = hexToRgb(ann.color);
+      const op = ann.opacity !== undefined ? ann.opacity : 0.9;
 
       if (ann.kind === "highlight") {
         page.drawRectangle({ x, y, width: w, height: h, color: rgb, opacity: 0.36 });
+      } else if (ann.kind === "underline") {
+        page.drawLine({ start: { x, y }, end: { x: x + w, y }, thickness: 1.8, color: rgb, opacity: op });
+      } else if (ann.kind === "strikeout") {
+        page.drawLine({ start: { x, y: y + h * 0.45 }, end: { x: x + w, y: y + h * 0.45 }, thickness: 1.8, color: rgb, opacity: op });
+      } else if (ann.kind === "squiggly") {
+        const steps = Math.max(4, Math.round(w / 6));
+        for (let s = 0; s < steps; s++) {
+          const sx1 = x + (s / steps) * w;
+          const sx2 = x + ((s + 1) / steps) * w;
+          page.drawLine({ start: { x: sx1, y: y + (s % 2 === 0 ? 0 : 2.5) }, end: { x: sx2, y: y + (s % 2 === 0 ? 2.5 : 0) }, thickness: 1.4, color: rgb });
+        }
       } else if (ann.kind === "redact") {
         page.drawRectangle({ x, y, width: w, height: h, color: PDFLib.rgb(0, 0, 0), opacity: 1.0 });
-      } else if (ann.kind === "rect") {
-        page.drawRectangle({ x, y, width: w, height: h, borderColor: rgb, borderWidth: 2, opacity: 0.9 });
+        if (ann.codeText) {
+          page.drawText(String(ann.codeText).slice(0, 26), { x: x + 3, y: y + Math.max(2, h * 0.25), size: Math.min(9, Math.max(6, h * 0.5)), font: courierBold, color: PDFLib.rgb(1, 1, 1) });
+        }
+      } else if (ann.kind === "text_replace") {
+        // Whiteout original text bounding box, then render edited vector text in place
+        page.drawRectangle({ x: x - 1.5, y: y - 1.5, width: w + 3, height: h + 3, color: hexToRgb(ann.bgMask || "#ffffff"), opacity: 1.0 });
+        const fSize = ann.fontSize || Math.max(9, Math.round(h * 0.78));
+        page.drawText(ann.text || "", {
+          x,
+          y: y + Math.max(1, (h - fSize) * 0.25),
+          size: fSize,
+          font: pickFont(ann.fontFamily, ann.fontBold, ann.fontItalic),
+          color: hexToRgb(ann.color || "#0f172a"),
+        });
+      } else if (ann.kind === "ocr_text") {
+        // Invisible searchable Unicode text layer from Offline Neural OCR
+        page.drawText(ann.text || "", { x, y: Math.max(10, y), size: 9, font: helv, color: PDFLib.rgb(0, 0, 0), opacity: 0.01 });
+      } else if (ann.kind === "rect" || ann.kind === "cloud") {
+        page.drawRectangle({ x, y, width: w, height: h, borderColor: rgb, borderWidth: ann.strokeWidth || 2, opacity: op });
+      } else if (ann.kind === "oval") {
+        page.drawEllipse({ x: x + w / 2, y: y + h / 2, xScale: w / 2, yScale: h / 2, borderColor: rgb, borderWidth: ann.strokeWidth || 2, opacity: op });
+      } else if (ann.kind === "line" || ann.kind === "arrow") {
+        const sx = (ann.x1 ?? ann.x) * pw;
+        const sy = ph - (ann.y1 ?? ann.y) * ph;
+        const ex = (ann.x2 ?? (ann.x + w / pw)) * pw;
+        const ey = ph - (ann.y2 ?? (ann.y + h / ph)) * ph;
+        page.drawLine({ start: { x: sx, y: sy }, end: { x: ex, y: ey }, thickness: ann.strokeWidth || 2.2, color: rgb, opacity: op });
+        if (ann.kind === "arrow") {
+          const ang = Math.atan2(ey - sy, ex - sx);
+          const head = 9;
+          page.drawLine({ start: { x: ex, y: ey }, end: { x: ex - head * Math.cos(ang - 0.45), y: ey - head * Math.sin(ang - 0.45) }, thickness: ann.strokeWidth || 2.2, color: rgb });
+          page.drawLine({ start: { x: ex, y: ey }, end: { x: ex - head * Math.cos(ang + 0.45), y: ey - head * Math.sin(ang + 0.45) }, thickness: ann.strokeWidth || 2.2, color: rgb });
+        }
       } else if (ann.kind === "text" || ann.kind === "signature") {
-        const fSize = ann.kind === "signature" ? 20 : 13;
+        const fSize = ann.kind === "signature" ? 20 : (ann.fontSize || 13);
         page.drawText(ann.text || "", {
           x: x + 2,
           y: ph - ann.y * ph - fSize,
           size: fSize,
-          font: ann.kind === "signature" ? helvBold : helv,
+          font: ann.kind === "signature" ? timesBold : pickFont(ann.fontFamily, ann.fontBold, ann.fontItalic),
           color: hexToRgb(ann.color || "#111827"),
         });
-      } else if (ann.kind === "note") {
-        page.drawRectangle({ x, y: ph - ann.y * ph - 22, width: 170, height: 26, color: PDFLib.rgb(1, 0.96, 0.72), borderColor: PDFLib.rgb(0.9, 0.7, 0.1), borderWidth: 1 });
-        page.drawText((ann.text || "Comment").slice(0, 38), { x: x + 5, y: ph - ann.y * ph - 14, size: 9.5, font: helv, color: PDFLib.rgb(0.1, 0.1, 0.1) });
+      } else if (ann.kind === "note" || ann.kind === "callout") {
+        const boxY = ph - ann.y * ph - 26;
+        if (ann.kind === "callout") {
+          page.drawLine({ start: { x: x - 24, y: boxY - 12 }, end: { x, y: boxY + 12 }, thickness: 1.6, color: PDFLib.rgb(0.85, 0.25, 0.15) });
+        }
+        page.drawRectangle({ x, y: boxY, width: 185, height: 26, color: PDFLib.rgb(1, 0.96, 0.72), borderColor: PDFLib.rgb(0.9, 0.7, 0.1), borderWidth: 1 });
+        page.drawText((ann.text || "Comment").slice(0, 42), { x: x + 5, y: boxY + 9, size: 9, font: helv, color: PDFLib.rgb(0.1, 0.1, 0.1) });
       } else if (ann.kind === "stamp") {
-        page.drawRectangle({ x, y, width: 136, height: 36, borderColor: rgb, borderWidth: 2.2, color: rgb, opacity: 0.08 });
-        page.drawText(ann.text || "APPROVED", { x: x + 12, y: y + 12, size: 13, font: helvBold, color: rgb });
+        const txt = ann.text || "APPROVED";
+        const boxW = Math.max(138, txt.length * 7.8 + 20);
+        page.drawRectangle({ x, y, width: boxW, height: 34, borderColor: rgb, borderWidth: 2.2, color: rgb, opacity: 0.08 });
+        page.drawText(txt, { x: x + 10, y: y + 11, size: 11.5, font: helvBold, color: rgb });
+      } else if (ann.kind === "link") {
+        page.drawRectangle({ x, y, width: w, height: h, borderColor: PDFLib.rgb(0.15, 0.39, 0.92), borderWidth: 1, opacity: 0.65 });
       } else if (ann.kind === "pen" && ann.points && ann.points.length > 1) {
         for (let i = 1; i < ann.points.length; i++) {
           const p0 = ann.points[i - 1];
@@ -553,6 +697,7 @@
             end: { x: p1.x * pw, y: ph - p1.y * ph },
             thickness: ann.strokeWidth || 2.5,
             color: rgb,
+            opacity: op,
           });
         }
       } else if (ann.kind === "image" && ann.dataUrl) {
@@ -591,7 +736,7 @@
         t.annotations = []; // now baked into t.bytes!
         t.isModified = false;
         t.modTimeUnix = res.modTimeUnix || Date.now();
-        t.pdfJsDoc = await pdfjsLib.getDocument({ data: t.bytes.slice() }).promise;
+        t.pdfJsDoc = await openPdfJsDoc(t.bytes, t.password);
         await api("/recents/record", { method: "POST", json: { path: t.path, name: t.title, lastPage: t.currentPage, lastZoom: t.zoom, filter: t.filter } });
         renderShell();
         setStatus("Saved to " + t.title);
@@ -702,52 +847,12 @@
   }
 
   function renderContextualModeControls(tab) {
+    if (window.EmDocSuite && window.EmDocSuite.renderContextualBar) {
+      window.EmDocSuite.renderContextualBar(tab);
+      return;
+    }
     const box = document.getElementById("contextual-tool-controls");
     box.innerHTML = "";
-
-    const addBtn = (label, active, onClick) => {
-      const b = document.createElement("button");
-      b.className = "icon-btn" + (active ? " active" : "");
-      b.textContent = label;
-      b.onclick = onClick;
-      box.appendChild(b);
-    };
-
-    if (tab.mode === "annotate") {
-      addBtn("↖ Pointer", tab.tool === "pointer", () => { tab.tool = "pointer"; renderContextualModeControls(tab); });
-      addBtn("🖍 Highlight", tab.tool === "highlight", () => { tab.tool = "highlight"; tab.color = "#facc15"; renderContextualModeControls(tab); });
-      addBtn("🖊 Pen Draw", tab.tool === "pen", () => { tab.tool = "pen"; tab.color = "#ef4444"; renderContextualModeControls(tab); });
-      addBtn("▭ Box", tab.tool === "rect", () => { tab.tool = "rect"; tab.color = "#3b82f6"; renderContextualModeControls(tab); });
-      addBtn("💬 Sticky Note", tab.tool === "note", () => { tab.tool = "note"; renderContextualModeControls(tab); });
-      addBtn("✍ Sign", false, () => openSignatureModal());
-
-      const clr = document.createElement("input");
-      clr.type = "color";
-      clr.value = tab.color || "#facc15";
-      clr.style.cssText = "width:26px;height:26px;border:none;background:none;cursor:pointer;";
-      clr.oninput = (e) => { tab.color = e.target.value; };
-      box.appendChild(clr);
-    } else if (tab.mode === "edit") {
-      addBtn("🔤 Click-to-Add Text", tab.tool === "text", () => { tab.tool = "text"; tab.color = "#111827"; renderContextualModeControls(tab); });
-      addBtn("🏷 Stamp", tab.tool === "stamp", () => { tab.tool = "stamp"; tab.color = "#16a34a"; renderContextualModeControls(tab); });
-      addBtn("🔲 QR Stamp", false, () => openQrStampModal());
-      addBtn("💧 Watermark", false, () => openWatermarkModal());
-      addBtn("🔢 Bates #", false, () => openBatesModal());
-    } else if (tab.mode === "forms") {
-      addBtn("＋ Text Field", false, () => addInteractiveFormField(tab, "text"));
-      addBtn("☑ Checkbox", false, () => addInteractiveFormField(tab, "checkbox"));
-      addBtn("▾ Dropdown", false, () => addInteractiveFormField(tab, "dropdown"));
-      addBtn("✍ Sign Field", false, () => addInteractiveFormField(tab, "signature"));
-      addBtn("🔒 Flatten Forms", false, () => flattenAcroForms(tab));
-    } else if (tab.mode === "measure") {
-      addBtn("📏 Drag Ruler on Page", true, () => {});
-      addBtn("⚙ Scale (" + App.measureScale.unit + ")", false, () => openMeasureScaleModal());
-    } else if (tab.mode === "redact") {
-      addBtn("⬛ Drag Blackout Box", true, () => { tab.tool = "redact"; });
-      addBtn("🔥 Export Burned-In Redacted Copy…", false, () => exportBurnedInRedactedCopy(tab));
-      addBtn("🔒 AES-256 Encrypt…", false, () => openEncryptModal());
-      addBtn("🧹 Sanitize Metadata", false, () => sanitizeActivePdf());
-    }
   }
 
   async function addInteractiveFormField(tab, fieldType) {
@@ -789,7 +894,7 @@
   async function exportBurnedInRedactedCopy(tab) {
     showToast("Generating 220 DPI burned-in verified redacted PDF…");
     const compiled = await compileEditedPdfBytes(tab);
-    const tempJsDoc = await pdfjsLib.getDocument({ data: compiled.slice() }).promise;
+    const tempJsDoc = await openPdfJsDoc(compiled, "");
     const redactedPages = new Set(tab.annotations.filter((a) => a.kind === "redact").map((a) => a.pageIndex));
     const srcLibDoc = await PDFLib.PDFDocument.load(compiled, { ignoreEncryption: true });
     const outDoc = await PDFLib.PDFDocument.create();
@@ -832,7 +937,7 @@
       App.pageObserver = null;
     }
     vp.innerHTML = "";
-    vp.className = "canvas-viewport filter-" + (tab.filter || "original");
+    vp.className = "canvas-viewport filter-" + (tab.filter || "original") + (App.isTwoUpView ? " two-up-layout" : "");
 
     const firstPage = await tab.pdfJsDoc.getPage(1);
     const defaultVp = firstPage.getViewport({ scale: tab.zoom * 1.35 });
@@ -868,7 +973,7 @@
     for (let i = 1; i <= tab.pageCount; i++) {
       const pageIdx = i - 1;
       const wrap = document.createElement("div");
-      wrap.className = "page-wrapper";
+      wrap.className = "page-wrapper" + (App.isGridRulersOn ? " grid-rulers-on" : "");
       wrap.dataset.pageIndex = pageIdx;
       wrap.style.width = Math.round(defaultVp.width) + "px";
       wrap.style.height = Math.round(defaultVp.height) + "px";
@@ -939,98 +1044,10 @@
   }
 
   function attachInteractiveOverlayEvents(tab, pageIdx, overlay) {
-    let dragging = false;
-    let startPt = null;
-    let penPts = [];
-
-    const normPt = (ev) => {
-      const r = overlay.getBoundingClientRect();
-      return {
-        x: Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)),
-        y: Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height)),
-      };
-    };
-
-    overlay.onmousedown = (ev) => {
-      tab.currentPage = pageIdx;
-      document.getElementById("page-jump-input").value = pageIdx + 1;
-      const p = normPt(ev);
-
-      if (tab.mode === "edit" && tab.tool === "text") {
-        const txt = prompt("Enter text to place on Page " + (pageIdx + 1) + ":");
-        if (txt) {
-          pushUndoSnapshot(tab, "Add Text");
-          tab.annotations.push({ id: uid(), pageIndex: pageIdx, kind: "text", x: p.x, y: p.y, text: txt, color: tab.color || "#111827" });
-          renderAllOverlays(tab);
-        }
-        return;
-      }
-      if (tab.mode === "edit" && tab.tool === "stamp") {
-        pushUndoSnapshot(tab, "Add Stamp");
-        tab.annotations.push({ id: uid(), pageIndex: pageIdx, kind: "stamp", x: p.x, y: p.y, w: 0.22, h: 0.05, text: tab.stampLabel || "APPROVED", color: "#16a34a" });
-        renderAllOverlays(tab);
-        return;
-      }
-      if (tab.mode === "annotate" && tab.tool === "note") {
-        const note = prompt("Add Sticky Note Comment:");
-        if (note) {
-          pushUndoSnapshot(tab, "Add Comment");
-          tab.annotations.push({ id: uid(), pageIndex: pageIdx, kind: "note", x: p.x, y: p.y, text: note, author: App.persisted.authorName || "Reviewer", status: "open" });
-          renderAllOverlays(tab);
-          renderInspector();
-        }
-        return;
-      }
-
-      if (tab.mode === "measure" || tab.mode === "redact" || (tab.mode === "annotate" && ["highlight", "pen", "rect"].includes(tab.tool))) {
-        dragging = true;
-        startPt = p;
-        penPts = [p];
-      }
-    };
-
-    overlay.onmousemove = (ev) => {
-      if (!dragging) return;
-      const cur = normPt(ev);
-      if (tab.mode === "annotate" && tab.tool === "pen") {
-        penPts.push(cur);
-      }
-      drawOverlayForPage(tab, pageIdx, overlay, startPt, cur, penPts);
-    };
-
-    overlay.onmouseup = (ev) => {
-      if (!dragging) return;
-      dragging = false;
-      const endPt = normPt(ev);
-      const minX = Math.min(startPt.x, endPt.x);
-      const minY = Math.min(startPt.y, endPt.y);
-      const w = Math.abs(endPt.x - startPt.x);
-      const h = Math.abs(endPt.y - startPt.y);
-
-      if (tab.mode === "measure" && Math.hypot(w, h) > 0.01) {
-        const dxPt = (endPt.x - startPt.x) * 612;
-        const dyPt = (endPt.y - startPt.y) * 792;
-        const distPt = Math.hypot(dxPt, dyPt);
-        const val = distPt * (UNIT_FACTORS[App.measureScale.unit] || 1 / 72) * App.measureScale.ratio;
-        const label = `${val.toFixed(2)} ${App.measureScale.unit}`;
-        pushUndoSnapshot(tab, "Measurement");
-        tab.measurements.push({ id: uid(), pageIndex: pageIdx, x1: startPt.x, y1: startPt.y, x2: endPt.x, y2: endPt.y, label });
-        setStatus("Measured " + label);
-      } else if (tab.mode === "redact" && w > 0.01 && h > 0.008) {
-        pushUndoSnapshot(tab, "Redaction Area");
-        tab.annotations.push({ id: uid(), pageIndex: pageIdx, kind: "redact", x: minX, y: minY, w, h, color: "#000000" });
-      } else if (tab.mode === "annotate") {
-        if (tab.tool === "pen" && penPts.length > 1) {
-          pushUndoSnapshot(tab, "Pen Drawing");
-          tab.annotations.push({ id: uid(), pageIndex: pageIdx, kind: "pen", points: penPts, color: tab.color, strokeWidth: 2.5 });
-        } else if ((tab.tool === "highlight" || tab.tool === "rect") && w > 0.01 && h > 0.006) {
-          pushUndoSnapshot(tab, tab.tool === "highlight" ? "Highlight" : "Rectangle");
-          tab.annotations.push({ id: uid(), pageIndex: pageIdx, kind: tab.tool, x: minX, y: minY, w, h, color: tab.color });
-        }
-      }
-      renderAllOverlays(tab);
-      renderInspector();
-    };
+    if (window.EmDocSuite && window.EmDocSuite.attachOverlayEvents) {
+      window.EmDocSuite.attachOverlayEvents(tab, pageIdx, overlay);
+      return;
+    }
   }
 
   function renderAllOverlays(tab) {
@@ -1042,120 +1059,9 @@
   }
 
   function drawOverlayForPage(tab, pageIdx, canvas, dragStart, dragCur, draftPen) {
-    const ctx = canvas.getContext("2d");
-    const W = canvas.width;
-    const H = canvas.height;
-    ctx.clearRect(0, 0, W, H);
-
-    // Committed annotations
-    tab.annotations
-      .filter((a) => a.pageIndex === pageIdx)
-      .forEach((a) => {
-        const x = (a.x || 0) * W;
-        const y = (a.y || 0) * H;
-        const w = (a.w || 0.16) * W;
-        const h = (a.h || 0.04) * H;
-
-        if (a.kind === "highlight") {
-          ctx.fillStyle = "rgba(250, 204, 21, 0.38)";
-          ctx.fillRect(x, y, w, h);
-        } else if (a.kind === "redact") {
-          ctx.fillStyle = "#000000";
-          ctx.fillRect(x, y, w, h);
-          ctx.strokeStyle = "#ef4444";
-          ctx.strokeRect(x, y, w, h);
-        } else if (a.kind === "rect") {
-          ctx.strokeStyle = a.color || "#3b82f6";
-          ctx.lineWidth = 2.2;
-          ctx.strokeRect(x, y, w, h);
-        } else if (a.kind === "text" || a.kind === "signature") {
-          ctx.fillStyle = a.color || "#111827";
-          ctx.font = a.kind === "signature" ? "italic bold 22px Georgia, serif" : "15px Segoe UI, sans-serif";
-          ctx.fillText(a.text || "", x, y + 16);
-        } else if (a.kind === "note") {
-          ctx.fillStyle = "#fef08a";
-          ctx.strokeStyle = "#ca8a04";
-          ctx.lineWidth = 1.2;
-          ctx.fillRect(x, y, 165, 28);
-          ctx.strokeRect(x, y, 165, 28);
-          ctx.fillStyle = "#1e293b";
-          ctx.font = "11px Segoe UI, sans-serif";
-          ctx.fillText("💬 " + (a.text || "").slice(0, 22), x + 6, y + 18);
-        } else if (a.kind === "stamp") {
-          ctx.strokeStyle = a.color || "#16a34a";
-          ctx.lineWidth = 2.5;
-          ctx.strokeRect(x, y, 140, 36);
-          ctx.fillStyle = a.color || "#16a34a";
-          ctx.font = "bold 14px Consolas, monospace";
-          ctx.fillText(a.text || "APPROVED", x + 12, y + 23);
-        } else if (a.kind === "pen" && a.points && a.points.length > 1) {
-          ctx.strokeStyle = a.color || "#ef4444";
-          ctx.lineWidth = a.strokeWidth || 2.5;
-          ctx.beginPath();
-          ctx.moveTo(a.points[0].x * W, a.points[0].y * H);
-          for (let i = 1; i < a.points.length; i++) ctx.lineTo(a.points[i].x * W, a.points[i].y * H);
-          ctx.stroke();
-        } else if (a.kind === "image" && a.imgEl) {
-          ctx.drawImage(a.imgEl, x, y, w, h);
-        }
-      });
-
-    // Measurements
-    tab.measurements
-      .filter((m) => m.pageIndex === pageIdx)
-      .forEach((m) => {
-        ctx.strokeStyle = "#ec4899";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(m.x1 * W, m.y1 * H);
-        ctx.lineTo(m.x2 * W, m.y2 * H);
-        ctx.stroke();
-        const mx = ((m.x1 + m.x2) / 2) * W;
-        const my = ((m.y1 + m.y2) / 2) * H;
-        ctx.fillStyle = "#ec4899";
-        ctx.fillRect(mx - 36, my - 18, 76, 18);
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 10.5px Consolas, monospace";
-        ctx.fillText(m.label, mx - 30, my - 5);
-      });
-
-    // Search Match Bounding Boxes on this Page
-    App.searchState.matches.forEach((m, mIdx) => {
-      if (m.pageIndex !== pageIdx || m.nx === undefined) return;
-      const isCur = mIdx === App.searchState.currentIdx;
-      ctx.fillStyle = isCur ? "rgba(249, 115, 22, 0.55)" : "rgba(250, 204, 21, 0.40)";
-      ctx.strokeStyle = isCur ? "#ef4444" : "rgba(234, 179, 8, 0.9)";
-      ctx.lineWidth = isCur ? 2 : 1;
-      ctx.fillRect(m.nx * W, m.ny * H, m.nw * W, m.nh * H);
-      ctx.strokeRect(m.nx * W, m.ny * H, m.nw * W, m.nh * H);
-    });
-
-    // Live drag preview
-    if (dragStart && dragCur) {
-      if (tab.mode === "annotate" && tab.tool === "pen" && draftPen && draftPen.length > 1) {
-        ctx.strokeStyle = tab.color || "#ef4444";
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(draftPen[0].x * W, draftPen[0].y * H);
-        for (let i = 1; i < draftPen.length; i++) ctx.lineTo(draftPen[i].x * W, draftPen[i].y * H);
-        ctx.stroke();
-      } else if (tab.mode === "measure") {
-        ctx.strokeStyle = "#ec4899";
-        ctx.setLineDash([5, 3]);
-        ctx.beginPath();
-        ctx.moveTo(dragStart.x * W, dragStart.y * H);
-        ctx.lineTo(dragCur.x * W, dragCur.y * H);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      } else {
-        ctx.strokeStyle = tab.mode === "redact" ? "#ef4444" : tab.color || "#3b82f6";
-        ctx.strokeRect(
-          Math.min(dragStart.x, dragCur.x) * W,
-          Math.min(dragStart.y, dragCur.y) * H,
-          Math.abs(dragCur.x - dragStart.x) * W,
-          Math.abs(dragCur.y - dragStart.y) * H
-        );
-      }
+    if (window.EmDocSuite && window.EmDocSuite.drawOverlayForPage) {
+      window.EmDocSuite.drawOverlayForPage(tab, pageIdx, canvas, dragStart, dragCur, draftPen);
+      return;
     }
   }
 
@@ -1312,7 +1218,7 @@
     const doc = await PDFLib.PDFDocument.load(tab.bytes, { ignoreEncryption: true });
     const customBytes = await mutatorFn(doc);
     tab.bytes = customBytes || (await doc.save());
-    tab.pdfJsDoc = await pdfjsLib.getDocument({ data: tab.bytes.slice() }).promise;
+    tab.pdfJsDoc = await openPdfJsDoc(tab.bytes, tab.password);
     tab.pageCount = tab.pdfJsDoc.numPages;
     tab.currentPage = Math.min(tab.currentPage, tab.pageCount - 1);
     tab.isModified = true;
@@ -1404,63 +1310,10 @@
   }
 
   function renderInspector() {
-    const insp = document.getElementById("inspector-panel");
-    const t = activeTab();
-    if (!t) return;
-    insp.innerHTML = `
-      <strong style="font-size:12px;color:var(--muted);">BOOKMARKS (${t.bookmarks.length})</strong>
-      <div style="display:flex;gap:5px;">
-        <input id="bm-title-in" placeholder="Bookmark Page ${t.currentPage + 1}…" style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:5px;padding:4px 7px;" />
-        <button class="pill-btn" id="bm-add-btn">Add</button>
-      </div>
-      <div id="bm-list" style="display:flex;flex-direction:column;gap:4px;"></div>
-      <hr style="border:none;border-top:1px solid var(--border);margin:6px 0;" />
-      <strong style="font-size:12px;color:var(--muted);">COMMENTS &amp; LAYERS (${t.annotations.length})</strong>
-      <div id="ann-list" style="display:flex;flex-direction:column;gap:5px;"></div>
-    `;
-
-    document.getElementById("bm-add-btn").onclick = () => {
-      const val = document.getElementById("bm-title-in").value.trim() || "Page " + (t.currentPage + 1);
-      pushUndoSnapshot(t, "Add Bookmark");
-      t.bookmarks.push({ id: uid(), pageIndex: t.currentPage, title: val });
-      renderInspector();
-      renderThumbnails(t);
-    };
-
-    const bmList = document.getElementById("bm-list");
-    t.bookmarks.forEach((bm) => {
-      const row = document.createElement("div");
-      row.style.cssText = "display:flex;align-items:center;justify-content:space-between;padding:5px 7px;background:var(--panel-alt);border-radius:5px;cursor:pointer;";
-      row.innerHTML = `<span>🔖 ${escapeHtml(bm.title)} <small style="color:var(--muted);">p.${bm.pageIndex + 1}</small></span><span class="rm-bm">✕</span>`;
-      row.onclick = (ev) => {
-        if (ev.target.classList.contains("rm-bm")) {
-          t.bookmarks = t.bookmarks.filter((x) => x.id !== bm.id);
-          renderInspector();
-          renderThumbnails(t);
-          return;
-        }
-        jumpToPage(bm.pageIndex);
-      };
-      bmList.appendChild(row);
-    });
-
-    const annList = document.getElementById("ann-list");
-    t.annotations.forEach((a) => {
-      const row = document.createElement("div");
-      row.style.cssText = "display:flex;align-items:center;justify-content:space-between;padding:5px 7px;background:var(--panel-alt);border-radius:5px;font-size:11.5px;";
-      row.innerHTML = `<span style="cursor:pointer;">[${a.kind}] p.${a.pageIndex + 1} ${escapeHtml((a.text || "").slice(0, 18))}</span><span style="cursor:pointer;color:var(--danger);" class="rm-ann">🗑</span>`;
-      row.onclick = (ev) => {
-        if (ev.target.classList.contains("rm-ann")) {
-          pushUndoSnapshot(t, "Delete Layer");
-          t.annotations = t.annotations.filter((x) => x.id !== a.id);
-          renderAllOverlays(t);
-          renderInspector();
-          return;
-        }
-        jumpToPage(a.pageIndex);
-      };
-      annList.appendChild(row);
-    });
+    if (window.EmDocSuite && window.EmDocSuite.renderInspector) {
+      window.EmDocSuite.renderInspector();
+      return;
+    }
   }
 
   // Modals: Signature, QR Stamp, Watermark, Bates, Merge, Split, N-Up/Booklet, Enhance Scan, Compare, Encrypt, Sessions, Settings, Command Palette
@@ -1527,10 +1380,10 @@
       `
       <div class="field-row">
         <label>QR URL, Document Hash, or Text:</label>
-        <input id="qr-input" value="https://cogify.me/emdoc" />
+        <input id="qr-input" value="EMDOC-VERIFY-SHA256" />
       </div>
       <div style="text-align:center;padding:8px;">
-        <img id="qr-img-prev" src="/api/qr-preview?text=${encodeURIComponent("https://cogify.me/emdoc")}&token=${TOKEN}" style="width:140px;height:140px;background:#fff;padding:8px;border-radius:8px;" />
+        <img id="qr-img-prev" src="/api/qr-preview?text=${encodeURIComponent("EMDOC-VERIFY-SHA256")}&token=${TOKEN}" style="width:140px;height:140px;background:#fff;padding:8px;border-radius:8px;" />
       </div>
       `,
       [
@@ -1539,7 +1392,7 @@
           label: "Place QR Stamp",
           primary: true,
           onClick: async (close) => {
-            const val = document.getElementById("qr-input").value.trim() || "https://cogify.me/emdoc";
+            const val = document.getElementById("qr-input").value.trim() || "EMDOC-VERIFY-SHA256";
             const resp = await fetch(`/api/qr-preview?text=${encodeURIComponent(val)}&token=${TOKEN}`);
             const blob = await resp.blob();
             const reader = new FileReader();
@@ -1755,7 +1608,7 @@
               np.drawImage(emb, { x: 0, y: 0, width: rawVp.width, height: rawVp.height });
             }
             t.bytes = await outDoc.save();
-            t.pdfJsDoc = await pdfjsLib.getDocument({ data: t.bytes.slice() }).promise;
+            t.pdfJsDoc = await openPdfJsDoc(t.bytes, t.password);
             t.isModified = true;
             close();
             renderShell();
@@ -1773,7 +1626,7 @@
     if (!picked.paths || !picked.paths.length) return;
     const resp = await fetch(`/api/file/bytes?path=${encodeURIComponent(picked.paths[0])}&token=${TOKEN}`);
     const bytesB = new Uint8Array(await resp.arrayBuffer());
-    const docB = await pdfjsLib.getDocument({ data: bytesB }).promise;
+    const docB = await openPdfJsDoc(bytesB, "");
 
     const renderPageCanvas = async (doc, idx) => {
       const c = document.createElement("canvas");
@@ -2439,7 +2292,7 @@
       const resp = await fetch(`/api/file/bytes?path=${encodeURIComponent(t.path)}&token=${TOKEN}`);
       t.modTimeUnix = Number(resp.headers.get("X-EmDoc-ModTime") || "0");
       t.bytes = new Uint8Array(await resp.arrayBuffer());
-      t.pdfJsDoc = await pdfjsLib.getDocument({ data: t.bytes.slice() }).promise;
+      t.pdfJsDoc = await openPdfJsDoc(t.bytes, t.password);
       t.pageCount = t.pdfJsDoc.numPages;
       t.currentPage = Math.min(t.currentPage, t.pageCount - 1);
       extractAllPageTexts(t);
@@ -2548,9 +2401,76 @@
     }, 2500);
   }
 
+  window.EmDocBridge = {
+    TOKEN,
+    App,
+    UNIT_FACTORS,
+    HOME_TOOLS,
+    api,
+    uid,
+    formatBytes,
+    escapeHtml,
+    dehyphenateText,
+    activeTab,
+    showToast,
+    setStatus,
+    showModal,
+    closeModal,
+    openPdfJsDoc,
+    openPdfIntoMode,
+    openDocumentFromPath,
+    loadTabFromBytes,
+    createNewBlankTab,
+    promptAndOpenPDF,
+    saveActiveTab,
+    pushUndoSnapshot,
+    performUndo,
+    performRedo,
+    mutatePdfStructure,
+    ensureSyncedDiskPath,
+    compileEditedPdfBytes,
+    extractAllPageTexts,
+    addInteractiveFormField,
+    flattenAcroForms,
+    exportBurnedInRedactedCopy,
+    renderHomeTools,
+    renderShell,
+    renderAllOverlays,
+    renderThumbnails,
+    renderInspector,
+    jumpToPage,
+    runDocumentSearch,
+    openSignatureModal,
+    openQrStampModal,
+    openWatermarkModal,
+    openBatesModal,
+    openMergeModal,
+    openSplitModal,
+    openImpositionModal,
+    openEnhanceScanModal,
+    openCompareModal,
+    openEncryptModal,
+    openMeasureScaleModal,
+    openSessionsModal,
+    openSettingsModal,
+    openCommandPalette,
+    compressActiveOrPick,
+    sanitizeActivePdf,
+    exportMarkdownFlow,
+    cycleReadingFilter,
+    toggleSplitView,
+    copyPageMarkdown,
+  };
+
   async function init() {
+    if (window.EmDocSuite && window.EmDocSuite.registerEnterpriseSuite) {
+      window.EmDocSuite.registerEnterpriseSuite(window.EmDocBridge);
+    }
     renderHomeTools();
     bindEvents();
+    if (window.EmDocSuite && window.EmDocSuite.bindEnterpriseEvents) {
+      window.EmDocSuite.bindEnterpriseEvents(window.EmDocBridge);
+    }
     try {
       App.persisted = await api("/state");
       applyTheme(App.persisted.theme || "dark");
@@ -2560,5 +2480,5 @@
     startBackgroundLoops();
   }
 
-  init();
+  window.addEventListener("DOMContentLoaded", init);
 })();

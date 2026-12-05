@@ -183,42 +183,12 @@ public struct HomePageView: View {
             .padding(.horizontal, 14)
             .padding(.bottom, 6)
 
-            // Visit EmDoc & Cogify
-            Button(action: {
-                if let url = URL(string: "https://cogify.me/emdoc") {
-                    NSWorkspace.shared.open(url)
-                }
-            }) {
-                HStack(spacing: 6) {
-                    Image(systemName: "globe")
-                        .foregroundColor(.blue)
-                    Text("Visit cogify.me/emdoc")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.primary)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.blue.opacity(0.08))
-                .cornerRadius(6)
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 14)
-            .padding(.bottom, 6)
-
-            // Privacy & Creator Footer
+            // Enterprise Compliance Badge
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    Link("Privacy Policy", destination: URL(string: "https://cogify.me/emdoc/privacy")!)
-                        .font(.system(size: 9.5))
-                    Text("•")
-                        .foregroundColor(.secondary)
-                        .font(.system(size: 9.5))
-                    Link("Terms", destination: URL(string: "https://cogify.me/terms")!)
-                        .font(.system(size: 9.5))
-                }
-
-                Text("By Shubham Sharma (Delhi) • Cogify")
+                Text("EmDoc Enterprise v2.0 • MIT Permissive")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundColor(.secondary)
+                Text("ISO 32000 • AES-256 • Zero Network Access")
                     .font(.system(size: 9))
                     .foregroundColor(.secondary)
             }
